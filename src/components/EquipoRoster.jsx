@@ -39,6 +39,8 @@ export default function EquipoRoster({
   permitirEliminar = false,
   onEliminarJugador,
   onJugadorEliminado,
+  // Texto propio de confirmación (la Mesa saca del partido, no borra).
+  mensajeEliminar,
   // Editar nombre/dorsal de un jugador ya cargado — apagado por defecto,
   // mismo criterio que permitirEliminar. `onEditarJugador` (opcional):
   // quién persiste el cambio; por defecto pega contra el backend de
@@ -70,7 +72,8 @@ export default function EquipoRoster({
 }) {
   const [dorsal, setDorsal] = useState('');
   const [nombreJugador, setNombreJugador] = useState('');
-  const [soloEstePartido, setSoloEstePartido] = useState(false);
+  // En la Mesa (con partidoId) lo nuevo es "solo este partido" por defecto: no toca el equipo guardado.
+  const [soloEstePartido, setSoloEstePartido] = useState(Boolean(partidoId));
   const [forzarMasDeDoce, setForzarMasDeDoce] = useState(false);
   // Si ya arranca con más seleccionados que el tope (p. ej. convocados
   // precargado con el plantel completo, ver ModalConvocados en Mesa.jsx),
@@ -150,7 +153,7 @@ export default function EquipoRoster({
         : (await api.crearJugador(equipo.id, datos)).jugador;
       onJugadorAgregado(jugador);
       setDorsal('');
-      setSoloEstePartido(false);
+      setSoloEstePartido(Boolean(partidoId));
       setNombreJugador('');
     } catch (err) {
       setError(err.message);
@@ -158,7 +161,7 @@ export default function EquipoRoster({
   };
 
   const eliminarJugador = async (jugador) => {
-    if (!window.confirm(`¿Sacar a ${jugador.nombre} de la nómina? Esta acción no se puede deshacer.`)) return;
+    if (!window.confirm(mensajeEliminar ? mensajeEliminar(jugador) : `¿Sacar a ${jugador.nombre} de la nómina? Esta acción no se puede deshacer.`)) return;
     setError('');
     try {
       if (!jugador.pendiente) {

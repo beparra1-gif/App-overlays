@@ -210,6 +210,8 @@ export default function VistaNomina({ partido, modo = 'ambos', claveAnimacion = 
     const anteriores = presentados.slice(0, -1);
     if (!actual) return null;
     const formato = config?.presentacionEstilo || 'tarjeta';
+    // La presentación usa su propio ajuste de foto (prendido salvo que se apague), en todos los formatos.
+    const fotoPresentacion = mostrarFoto || config?.presentacionFoto !== false;
     const equipoConAcento = colorAcento ? { ...equipoDatos, color: colorAcento } : equipoDatos;
     if (formato !== 'tarjeta') {
       return (
@@ -218,7 +220,7 @@ export default function VistaNomina({ partido, modo = 'ambos', claveAnimacion = 
           equipo={equipoConAcento}
           presentados={presentados}
           config={config}
-          mostrarFoto={mostrarFoto || config?.presentacionFoto !== false}
+          mostrarFoto={fotoPresentacion}
           claseRaiz={`nomina-overlay fam-${familia} nomina-presentacion ${claseAjustes} ${saliendo ? 'nomina-saliendo' : ''}`}
           estilo={{ ...estilo, ...estiloPresentacion, justifyContent: 'center', alignItems: 'center' }}
         />
@@ -229,7 +231,7 @@ export default function VistaNomina({ partido, modo = 'ambos', claveAnimacion = 
         <div className="np-tarjeta" key={actual.id} style={{ '--color-equipo': equipoConAcento.color }}>
           {mostrarLogoCostado && <LogoEquipo equipo={equipoDatos} config={config} className="np-logo-equipo" contexto="nomina" />}
           <span className="np-titulo-equipo">{equipoDatos.nombre}</span>
-          {mostrarFoto && actual.fotoUrl
+          {fotoPresentacion && actual.fotoUrl
             ? <img className="np-foto" src={urlFotoJugador(actual.fotoUrl)} alt="" />
             : <span className="np-foto np-foto-vacia">{actual.dorsal ?? '-'}</span>}
           <span className="np-dorsal">#{actual.dorsal ?? '-'}</span>
@@ -239,7 +241,7 @@ export default function VistaNomina({ partido, modo = 'ambos', claveAnimacion = 
           <div className="np-lista" style={{ '--color-equipo': equipoConAcento.color }}>
             {anteriores.map((j) => (
               <div className="np-chip" key={j.id}>
-                {mostrarFoto && (
+                {fotoPresentacion && (
                   j.fotoUrl
                     ? <img className="np-chip-foto" src={urlFotoJugador(j.fotoUrl)} alt="" />
                     : <span className="np-chip-foto np-foto-vacia">{j.dorsal ?? '-'}</span>

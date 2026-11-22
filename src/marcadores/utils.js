@@ -723,7 +723,11 @@ function useInterpolado(base, referenciaEn, corriendo, valorQuieto, umbralDecima
     let id;
     const tick = () => {
       const v = calcular();
-      setPreciso(v);
+      // Se guarda ya redondeado a lo que se muestra (décimas o segundos): si no
+      // cambió, React no vuelve a dibujar (antes era un render cada 50 ms).
+      // +1e-6: que 4.3 no quede en 4.2999… (el formateo trunca las décimas).
+      const decimas = Math.floor(v * 10);
+      setPreciso(v < umbralDecimales ? (decimas > 0 ? decimas / 10 + 1e-6 : 0) : Math.floor(v + 1e-6));
       // Con décimas: cada 50 ms. Si no, justo cuando cambia el segundo.
       const espera = v < umbralDecimales + 1 ? 50 : Math.max(20, (v - Math.floor(v)) * 1000 + 15);
       id = setTimeout(tick, espera);
@@ -732,7 +736,7 @@ function useInterpolado(base, referenciaEn, corriendo, valorQuieto, umbralDecima
     return () => clearTimeout(id);
   }, [activo, referenciaEn, base, umbralDecimales]);
   if (!activo || preciso == null) return valorQuieto;
-  return preciso < umbralDecimales ? preciso : Math.floor(preciso + 1e-6);
+  return preciso;
 }
 
 // Reloj de juego interpolado en el cliente (OBS, Mesa): corre continuo desde

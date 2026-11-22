@@ -789,3 +789,38 @@
 
 /* Celular (menos de 700 px): sin columna compacta, quedan los ▲▼ de siempre. */
 @media (max-width: 699px) { .mv-ruedita { display: none; } }
+
+/* Iniciar/Pausar del reloj: el doble de alto y de letra que antes (44px/40px → 88px/80px, 19px → 34px),
+   en todos los tipos, temas y tamaños de pantalla — va al final y con más peso a propósito. */
+.mv-wrap.mv-columna-control .mv-control-card > .mv-btn-electrico.mv-btn-reloj-play { min-height: 88px !important; font-size: 34px !important; padding-block: 8px !important; }
+@media (min-width: 700px) {
+  .mv-wrap.mv-columna-control .mv-control-card > .mv-btn-electrico.mv-btn-reloj-play { min-height: 80px !important; }
+}
+
+/* Celular: "En pantalla" arriba a todo el ancho y los botones rápidos debajo, en varias filas
+   (antes iban en una sola fila que se cortaba a la derecha y aplastaba "En pantalla"). */
+@media (max-width: 699px) {
+  .mv-barra-app { flex-wrap: wrap; }
+  .mv-barra-app > .mv-aire { flex: 1 1 100%; }
+  .mv-barra-rapida { flex: 1 1 100%; flex-wrap: wrap; }
+  .mv-barra-rapida .mv-deshacer { max-width: 100%; }
+}
+
+/* ═════════ Tiros fallados, tiros libres por combinación, deshacer por jugada ═════════ */
+.mv-wrap .btn-fiba.fallado, .mv-panel-acciones .btn-fiba.fallado { background: linear-gradient(160deg, #5a6272 0%, #2f3542 100%); }
+.mv-tl-fila { grid-template-columns: repeat(4, minmax(0, 1fr)) !important; margin-bottom: 8px; }
+.mv-tl-fila .mv-tl-cero { opacity: .75; }
+.mv-jugadas-lista li { display: flex; align-items: center; gap: 8px; }
+.mv-jugadas-lista li > span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.mv-jugada-deshacer { flex: none; min-width: 34px; min-height: 30px; border-radius: 8px; border: 1px solid rgba(255,255,255,.18); background: rgba(255,255,255,.06); color: inherit; font-size: 16px; cursor: pointer; }
+.mv-jugada-deshacer:active { transform: scale(.94); }
+.mv-jugadas-lista li.mv-jugadas-mas { background: none; padding: 2px 4px; justify-content: center; }
+.mv-wrap .mv-pill:disabled { opacity: .45; cursor: not-allowed; }
+
+/* ═════════ Uso de la tablet con dos operadores ═════════ */
+/* Solo reloj: sin jugadores; la columna de control ocupa todo el ancho. */
+.mv-wrap.mv-modo-reloj .mv-zona-local, .mv-wrap.mv-modo-reloj .mv-zona-visita, .mv-wrap.mv-modo-reloj .mv-acciones-segmentado { display: none !important; }
+.mv-wrap.mv-columna-control.mv-modo-reloj .mv-layout-grid { grid-template-columns: minmax(0, 1fr) !important; grid-template-areas: "centro" !important; }
+.mv-wrap.mv-modo-reloj .mv-zona-centro { grid-column: 1 / -1 !important; max-width: 720px; width: 100%; justify-self: center; }
+/* Solo jugadas: el reloj se ve en el marcador de arriba pero sus controles no están. */
+.mv-wrap.mv-modo-estadisticas .mv-control-card { display: none !important; }

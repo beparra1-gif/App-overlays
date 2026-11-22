@@ -2,818 +2,37 @@ import { useEffect, useRef, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { api, getToken } from '../api/client';
 import { crearSocket } from '../socket';
-import { useRelojVivo, useRelojPosesion, formatearPosesion, contrasteTexto, formatearReloj as formatearRelojVivo } from '../marcadores/utils';
 import EquipoRoster from '../components/EquipoRoster';
-import SelectorNomina from '../components/SelectorNomina';
-import TablaEstadisticas from '../components/TablaEstadisticas';
 import PanelMarcadorCamara from '../components/PanelMarcadorCamara';
-import { hayNominas, lideresPartido, tablaPorPeriodo, tituloIntertanto } from '../marcadores/intertanto';
 import { ATAJOS_MESA, sonarBocina, useAtajosMesa } from './mesaAyudas';
+import {
+  TEMAS_MESA,
+  TIPOS_MESA,
+  MODOS_TABLET,
+  etiquetaPeriodo,
+  PERIODOS_DISPONIBLES,
+  useDestaque,
+  ModalTiroLibre,
+  ModalCambio,
+  SEGUNDOS_PARA_ASIGNAR,
+  AvisoAnotacion,
+  ModalResumen,
+  ModalRoster,
+  ModalElegirEquipo,
+  BotonDorsal,
+  VacanteDorsal,
+  BotonTimeout,
+  TIPOS_VIBRAR,
+  RuedaReloj,
+  RelojLectura,
+  Posesion24,
+  PuntosCorregibles,
+  FaltasEquipoCorregibles,
+  PanelAcciones,
+  PanelEscenas,
+} from './mesaPiezas';
 import './mesa.css';
 import './mesaTipos.css';
-
-// Los 4 tipos de falta del reglamento FIBA vigente (personal/técnica/
-// antideportiva/descalificante) + "Técnica banco/DT": no es un tipo FIBA
-// nuevo, es la MISMA falta técnica pero cargada al banco/cuerpo técnico en
-// vez de a un jugador en cancha — no cuenta para las 5 personales de nadie,
-// así que conviene poder cargarla sin tener que "elegir" a algún jugador
-// solo para poder anotarla. `sinJugador` hace que, al dispararla, se mande
-// siempre jugadorId null sin importar qué jugador esté seleccionado en ese
-// momento (ver disparar() en PanelAcciones).
-// Tipos de mesa: mismas piezas y funciones, distinto orden y aspecto.
-// Paletas de color de la mesa (solo se ven en la Mesa, no salen al aire).
-const TEMAS_MESA = [
-  { id: 'original', etiqueta: 'Original' },
-  { id: 'medianoche', etiqueta: 'Medianoche' },
-  { id: 'duela', etiqueta: 'Duela (madera)' },
-  { id: 'neon', etiqueta: 'Neón' },
-  { id: 'esmeralda', etiqueta: 'Esmeralda' },
-  { id: 'carbon', etiqueta: 'Carbón y rojo' },
-  // Estilos con materiales propios: además del color cambian botones, reloj y letra.
-  { id: 'oldschool', etiqueta: 'Old school' },
-  { id: 'metalico', etiqueta: 'Metálico' },
-  { id: 'vintage', etiqueta: 'Vintage' },
-  { id: 'pizarra', etiqueta: 'Pizarra' },
-];
-const TIPOS_MESA = [
-  { id: 'clasica', etiqueta: 'Clásica' },
-  { id: 'consola', etiqueta: 'Consola' },
-  { id: 'tablet', etiqueta: 'Tablet' },
-  { id: 'jugadora', etiqueta: 'Por jugadora' },
-];
-
-const TIPOS_FALTA = [
-  { id: 'personal', etiqueta: 'Personal' },
-  { id: 'tecnica', etiqueta: 'Técnica' },
-  { id: 'tecnica_banco', etiqueta: 'Técnica banco/DT', sinJugador: true },
-  { id: 'antideportiva', etiqueta: 'Antideportiva' },
-  { id: 'descalificante', etiqueta: 'Descalificante' },
-];
-// Solo los convertidos (+1/+2/+3): menos opciones, menos errores en vivo.
-const COMBOS_TIRO_LIBRE = [1, 2, 3].map((n) => ({ convertidos: n, intentos: n }));
-
-const formatearReloj = (totalSegundos = 0) => {
-  const segurosTotal = Math.max(0, Number(totalSegundos) || 0);
-  const minutos = Math.floor(segurosTotal / 60);
-  const segundos = segurosTotal % 60;
-  return `${String(minutos).padStart(2, '0')}:${String(segundos).padStart(2, '0')}`;
-};
-
-const etiquetaPeriodo = (periodo = 1) => (periodo <= 4 ? `Q${periodo}` : `OT${periodo - 4}`);
-const PERIODOS_DISPONIBLES = [1, 2, 3, 4, 5, 6, 7];
-
-// Se prende brevemente cuando `valor` cambia (p. ej. los timeouts restantes
-// de un equipo bajan en 1 al pedir uno) — sirve para destacar un instante
-// quién acaba de pedir el tiempo muerto, sin depender de quién lo tocó (así
-// funciona igual si la acción vino de otra pantalla conectada al mismo
-// partido).
-function useDestaque(valor, duracionMs = 1800) {
-  const anteriorRef = useRef(valor);
-  const [activo, setActivo] = useState(false);
-  useEffect(() => {
-    if (anteriorRef.current !== valor) {
-      anteriorRef.current = valor;
-      setActivo(true);
-      const t = setTimeout(() => setActivo(false), duracionMs);
-      return () => clearTimeout(t);
-    }
-    return undefined;
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [valor]);
-  return activo;
-}
-
-function ModalTiroLibre({ onElegir, onCerrar }) {
-  return (
-    <div className="modal-fondo" onClick={onCerrar}>
-      <div className="modal-caja" onClick={(e) => e.stopPropagation()}>
-        <h3>Tiros libres convertidos</h3>
-        <div className="modal-opciones-grid">
-          {COMBOS_TIRO_LIBRE.map((c) => (
-            <button key={c.convertidos} className="modal-opcion-btn modal-opcion-tl" onClick={() => onElegir(c)}>
-              +{c.convertidos}
-            </button>
-          ))}
-        </div>
-        <button className="btn-link" onClick={onCerrar}>Cancelar</button>
-      </div>
-    </div>
-  );
-}
-
-// `forzado` (5 faltas / descalificación): no se puede cerrar clickeando
-// afuera ni hay "Cancelar" — hay que elegir quién entra. La única salida es
-// si la banca está vacía (no hay a quién meter), ahí sí se puede seguir sin
-// cambiar para no dejar la Mesa trabada sin salida.
-// Mismo grid de botones grandes que "Editar quinteto"/"Convocados" (ver
-// .selector-dorsal-grid en EquipoRoster.jsx) en vez de la lista angosta de
-// filas de antes — un solo toque entra directo (acá no hace falta un paso
-// de "confirmar", a diferencia de quinteto/convocados que sí son multi-
-// selección). `modal-caja-cambio` le da el acento ROJO propio de un cambio
-// (en vez del azul de siempre de selector-dorsal-btn), para que se lea de
-// un vistazo que es un flujo distinto — mismo rojo que ya usan las
-// acciones de falta, a propósito: "cambio" también corta el juego.
-function ModalCambio({ banca, onElegir, onCerrar, forzado }) {
-  const sinBanca = banca.length === 0;
-  const sePuedeCerrar = !forzado || sinBanca;
-  return (
-    <div className="modal-fondo" onClick={sePuedeCerrar ? onCerrar : undefined}>
-      <div className="modal-caja modal-caja-cambio" onClick={(e) => e.stopPropagation()}>
-        <h3>{forzado ? '⚠ Sustitución obligatoria' : '¿Quién entra?'}</h3>
-        {forzado && <p className="mensaje-error">Llegó al límite de faltas y tiene que salir de la cancha — elegí quién entra.</p>}
-        <div className="selector-dorsal-grid">
-          {banca.map((j) => (
-            <button key={j.id} type="button" className="selector-dorsal-btn" onClick={() => onElegir(j.id)}>
-              <span className="dorsal-chip">{j.dorsal ?? '-'}</span>
-              {j.nombre && <span className="selector-dorsal-nombre">{j.nombre}</span>}
-            </button>
-          ))}
-          {sinBanca && <p className="texto-tenue">No hay jugadores en la banca.</p>}
-        </div>
-        {sePuedeCerrar && (
-          <button className="btn-link" onClick={onCerrar}>{forzado ? 'Seguir sin cambiar (no hay banca)' : 'Cancelar'}</button>
-        )}
-      </div>
-    </div>
-  );
-}
-
-// Resumen para quien maneja la Mesa — la misma información que el
-// Intertanto de la transmisión (puntos por cuarto + líderes, si hay
-// nóminas) más la tabla completa por jugador.
-// Marcador por cámara + "Preguntar quién anotó": cada +1/+2/+3 que llega de
-// la cámara se ofrece acá con las jugadoras en cancha de ese equipo. Si no
-// se elige a nadie en 15 s, se omite (los puntos ya sumaron al marcador).
-const SEGUNDOS_PARA_ASIGNAR = 15;
-function AvisoAnotacion({ pendiente, equipo, jugadoras, restantes, onAsignar, onOmitir }) {
-  return (
-    <div className="mv-anotacion" role="dialog" aria-label="¿Quién anotó?" style={{ '--color-equipo': equipo.color }}>
-      <div className="mv-anotacion-cabeza">
-        <strong>+{pendiente.puntos} {equipo.nombre}</strong>
-        <span>¿Quién anotó? · se omite en {restantes}s</span>
-      </div>
-      <div className="mv-anotacion-jugadoras">
-        {jugadoras.length === 0 && <span className="texto-tenue">No hay quinteto cargado para este equipo.</span>}
-        {jugadoras.map((j) => (
-          <button key={j.id} type="button" className="mv-anotacion-btn" onClick={() => onAsignar(j.id)}>
-            <b>{j.dorsal ?? '–'}</b>{j.nombre && <span>{j.nombre}</span>}
-          </button>
-        ))}
-      </div>
-      <button type="button" className="btn-link" onClick={onOmitir}>Omitir (solo suma al marcador)</button>
-    </div>
-  );
-}
-
-function ModalResumen({ partido, intertantoActivo, onAlternarIntertanto, onCerrar }) {
-  const columnas = tablaPorPeriodo(partido);
-  const lideres = lideresPartido(partido, ['pts', 'reb', 'ast', 'stl']);
-  const { titulo, subtitulo } = tituloIntertanto(partido);
-  const filaEquipo = (lado, equipo, total) => (
-    <tr key={lado}>
-      <th scope="row"><span className="resumen-punto" style={{ background: equipo.color }} />{equipo.nombre}</th>
-      {columnas.map((c) => <td key={c.periodo} className={c[lado] == null ? 'texto-tenue' : ''}>{c[lado] ?? '–'}</td>)}
-      <td className="resumen-total">{total}</td>
-    </tr>
-  );
-  const nombreLider = (dato) => (dato?.sinNomina ? 'Sin nómina' : dato ? `#${dato.jugador.dorsal ?? '–'} ${dato.jugador.nombre || ''} · ${dato.valor}` : '—');
-  return (
-    <div className="modal-fondo" onClick={onCerrar}>
-      <div className="modal-caja modal-resumen" onClick={(e) => e.stopPropagation()}>
-        <div className="modal-resumen-cabecera">
-          <div>
-            <h3 style={{ margin: 0 }}>{titulo}</h3>
-            <span className="texto-tenue">{subtitulo}</span>
-          </div>
-          <button type="button" className={intertantoActivo ? 'btn-peligro-suave' : 'btn-primario'} onClick={onAlternarIntertanto}>
-            {intertantoActivo ? '■ Quitar de la transmisión' : '▶ Mostrar Intertanto en vivo'}
-          </button>
-        </div>
-        <div className="resumen-tabla-scroll">
-          <table className="resumen-cuartos">
-            <thead>
-              <tr><th />{columnas.map((c) => <th key={c.periodo}>{c.etiqueta}</th>)}<th>T</th></tr>
-            </thead>
-            <tbody>
-              {filaEquipo('local', partido.equipoLocal, partido.ptsLocal)}
-              {filaEquipo('visita', partido.equipoVisita, partido.ptsVisita)}
-            </tbody>
-          </table>
-        </div>
-        {hayNominas(partido) ? (
-          <div className="resumen-lideres">
-            {lideres.map((cat) => (
-              <div key={cat.clave} className="resumen-lider">
-                <span className="resumen-lider-cat">{cat.etiqueta}</span>
-                <span>{nombreLider(cat.local)}</span>
-                <span>{nombreLider(cat.visita)}</span>
-              </div>
-            ))}
-          </div>
-        ) : (
-          <p className="texto-tenue">Cargá las nóminas para ver líderes y estadísticas por jugador — sin nómina, el Intertanto muestra solo el marcador y los puntos por cuarto.</p>
-        )}
-        {hayNominas(partido) && <TablaEstadisticas equipoLocal={partido.equipoLocal} equipoVisita={partido.equipoVisita} />}
-        <button className="btn-secundario" onClick={onCerrar}>Cerrar</button>
-      </div>
-    </div>
-  );
-}
-
-// Ventana flotante compartida para nómina y quinteto — el contenido real
-// (EquipoRoster, en uno u otro modo) ya trae su propia tarjeta con título,
-// así que acá solo se pone el fondo/tamaño del modal y el botón de cerrar.
-function ModalRoster({ onCerrar, children }) {
-  return (
-    <div className="modal-fondo" onClick={onCerrar}>
-      <div className="modal-caja" onClick={(e) => e.stopPropagation()}>
-        {children}
-        <button className="btn-secundario" style={{ width: '100%', marginTop: 10 }} onClick={onCerrar}>Cerrar</button>
-      </div>
-    </div>
-  );
-}
-
-
-// Buscador de equipo guardado para copiar su nómina — antes era un <select>
-// plano con TODOS los equipos del usuario mezclados; un club con muchas
-// categorías/ramas ("Cultura Sub-13 Femenino", "Cultura Sub-15 Masculino",
-// etc.) se volvía imposible de navegar ahí. Acá se busca por nombre/
-// categoría de texto libre, y se puede acotar más por rama/categoría en
-// desplegables aparte. Si ninguno de los guardados es el que hace falta,
-// "+ Crear equipo nuevo" arma uno (nombre + categoría + rama, igual que en
-// "Equipos") y deja cargarle la nómina ahí mismo (dorsal solo o dorsal +
-// nombre, misma lógica de siempre) antes de usarlo para el partido — ese
-// equipo queda guardado de verdad, reusable después desde cualquier lado,
-// no es algo temporal solo para hoy.
-function ModalElegirEquipo({ equipos, equipoActualId, onUsar, onCerrar }) {
-  const [creando, setCreando] = useState(false);
-  const [nombreNuevo, setNombreNuevo] = useState('');
-  const [categoriaNueva, setCategoriaNueva] = useState('');
-  const [ramaNueva, setRamaNueva] = useState('');
-  const [guardandoNuevo, setGuardandoNuevo] = useState(false);
-  const [equipoNuevo, setEquipoNuevo] = useState(null);
-  const [rosterNuevo, setRosterNuevo] = useState([]);
-  const [error, setError] = useState('');
-
-  const disponibles = equipos.filter((e) => e.id !== equipoActualId && e.jugadores_count > 0);
-
-  const crearEquipoNuevo = async (e) => {
-    e.preventDefault();
-    if (!nombreNuevo.trim()) return setError('Poné al menos el nombre del equipo');
-    setError('');
-    setGuardandoNuevo(true);
-    try {
-      const { equipo } = await api.crearEquipo({
-        nombre: nombreNuevo.trim(),
-        color: '#0a84ff',
-        categoria: categoriaNueva.trim() || null,
-        rama: ramaNueva || null,
-      });
-      setEquipoNuevo(equipo);
-    } catch (err) {
-      setError(err.message);
-    } finally {
-      setGuardandoNuevo(false);
-    }
-  };
-
-  return (
-    <div className="modal-fondo" onClick={onCerrar}>
-      <div className={`modal-caja mv-modal-elegir-equipo ${creando ? '' : 'sn-modal'}`} onClick={(e) => e.stopPropagation()}>
-        {error && <p className="mensaje-error">{error}</p>}
-
-        {!creando ? (
-          <>
-            <div className="sn-modal-cabeza">
-              <h3>Elegir nómina de un equipo guardado</h3>
-              <button type="button" className="sn-cerrar" onClick={onCerrar} title="Cerrar">✕</button>
-            </div>
-            <SelectorNomina equipos={disponibles} onElegir={(e) => onUsar(e.id)} />
-
-            <button type="button" className="btn-secundario" style={{ width: '100%', marginTop: 12 }} onClick={() => setCreando(true)}>
-              + Crear equipo nuevo
-            </button>
-          </>
-        ) : !equipoNuevo ? (
-          <>
-            <h3>Crear equipo nuevo</h3>
-            <form className="fila-form" style={{ flexWrap: 'wrap' }} onSubmit={crearEquipoNuevo}>
-              <input placeholder="Nombre del equipo" value={nombreNuevo} onChange={(ev) => setNombreNuevo(ev.target.value)} style={{ flex: 1, minWidth: 160 }} autoFocus />
-              <input placeholder="Categoría (ej. Sub-15)" value={categoriaNueva} onChange={(ev) => setCategoriaNueva(ev.target.value)} style={{ maxWidth: 150 }} />
-              <select value={ramaNueva} onChange={(ev) => setRamaNueva(ev.target.value)} style={{ maxWidth: 150 }}>
-                <option value="">Rama (opcional)</option>
-                <option value="femenino">Femenino</option>
-                <option value="masculino">Masculino</option>
-              </select>
-              <button className="btn-secundario" type="submit" disabled={guardandoNuevo}>{guardandoNuevo ? 'Creando…' : 'Crear'}</button>
-            </form>
-            <button type="button" className="btn-link" onClick={() => setCreando(false)}>← Volver a buscar</button>
-          </>
-        ) : (
-          <>
-            {/* EquipoRoster ya trae su propio <h3>{equipo.nombre}</h3> —
-                acá no hace falta otro título repitiendo lo mismo arriba. */}
-            <EquipoRoster
-              equipo={equipoNuevo}
-              roster={rosterNuevo}
-              seleccionable={false}
-              onJugadorAgregado={(j) => setRosterNuevo((r) => [...r, j])}
-              permitirEliminar
-              onJugadorEliminado={(id) => setRosterNuevo((r) => r.filter((x) => x.id !== id))}
-              permitirEditar
-              onJugadorEditado={(actualizado) => setRosterNuevo((r) => r.map((x) => (x.id === actualizado.id ? actualizado : x)))}
-            />
-            <button
-              type="button"
-              className="btn-primario"
-              style={{ width: '100%', marginTop: 12 }}
-              disabled={rosterNuevo.length === 0}
-              onClick={() => onUsar(equipoNuevo.id)}
-            >
-              Usar esta nómina para el partido
-            </button>
-          </>
-        )}
-
-        <button className="btn-link" style={{ marginTop: 10 }} onClick={onCerrar}>Cerrar</button>
-      </div>
-    </div>
-  );
-}
-
-
-function claseFaltas(faltas) {
-  if (faltas >= 5) return 'critica';
-  if (faltas >= 4) return 'alta';
-  return '';
-}
-
-function BotonDorsal({ jugador, color, variante = 'cancha', seleccionado, interactivo, onClick }) {
-  const estilo = { background: color, borderColor: color, color: contrasteTexto(color) };
-  return (
-    <button
-      type="button"
-      className={`${variante === 'cancha' ? 'mv-oncourt-btn' : 'mv-banco-btn'} ${seleccionado ? 'seleccionado' : ''} ${jugador.descalificado ? 'bloqueado' : ''}`}
-      style={estilo}
-      onClick={interactivo ? () => onClick(jugador.id) : undefined}
-      title={`#${jugador.dorsal ?? '-'} ${jugador.nombre}`}
-    >
-      <span className={variante === 'cancha' ? 'mv-oncourt-dorsal' : 'mv-banco-dorsal'}>#{jugador.dorsal ?? '-'}</span>
-      {jugador.faltas > 0 && <span className={`mv-badge-faltas ${claseFaltas(jugador.faltas)}`}>{jugador.faltas}</span>}
-    </button>
-  );
-}
-
-function VacanteDorsal() {
-  return (
-    <div className="mv-oncourt-btn vacante">
-      <span className="mv-oncourt-dorsal">--</span>
-    </div>
-  );
-}
-
-// Pedido de tiempo muerto, en el borde externo de la caja de CADA equipo
-// (antes vivía como un botón "TM Local/Visita" aparte, lejos del nombre del
-// equipo) — muestra cuántos quedan (3 puntos) y a la vez es el botón para
-// pedir uno. `destacado` lo resalta un rato justo después de pedirse.
-function BotonTimeout({ restantes, onClick, destacado }) {
-  return (
-    <button
-      type="button"
-      className={`mv-to-btn ${destacado ? 'destacado' : ''}`}
-      disabled={restantes <= 0}
-      onClick={onClick}
-      title="Pedir tiempo muerto — descuenta uno y muestra MINUTO SOLICITADO en la transmisión un rato"
-    >
-      <span className="mv-to-btn-dots">
-        {[0, 1, 2].map((i) => <span key={i} className={`mv-to-dot ${i < restantes ? 'lleno' : ''}`} />)}
-      </span>
-      <span className="mv-to-btn-etq">TM</span>
-    </button>
-  );
-}
-
-const PASO_RUEDA_SEGUNDOS = 5;
-// Cuánto deltaY (px) de la rueda del mouse/trackpad hace falta acumular
-// para que dispare un paso — un mouse con rueda "de a clicks" manda ±100
-// por click (dispara enseguida), un trackpad manda de a poco y seguido (se
-// va acumulando hasta juntar lo mismo).
-const ALTO_MUESCA_RUEDA_MOUSE = 40;
-
-// Mantener apretado ▲/▼ repite el ajuste solo (arranca a los 380ms, después
-// cada 110ms) — con un simple toque no alcanza para corregir varios
-// segundos rápido en medio de un partido en vivo. Se probó antes una rueda
-// para arrastrar con el dedo (mango que sube/baja y vuelve solo al
-// centro) — resultó poco práctica al usarla de verdad (hay que calibrar la
-// distancia del arrastre cada vez, en vez de un toque directo y previsible),
-// así que quedan botones simples, con una animación de "pulso" más marcada
-// al soltar para que se sienta más satisfactorio tocarlos.
-function useMantenerPulsado(callback) {
-  const timeoutRef = useRef(null);
-  const intervalRef = useRef(null);
-  const detener = () => {
-    clearTimeout(timeoutRef.current);
-    clearInterval(intervalRef.current);
-  };
-  const empezar = (e) => {
-    e.preventDefault();
-    callback();
-    timeoutRef.current = setTimeout(() => {
-      intervalRef.current = setInterval(callback, 110);
-    }, 380);
-  };
-  useEffect(() => detener, []);
-  return { onPointerDown: empezar, onPointerUp: detener, onPointerLeave: detener, onPointerCancel: detener };
-}
-
-// Rueda de pulgar horizontal (como una ruedita de volumen vista de canto):
-// arrastrar a la derecha suma y a la izquierda resta, 1 s cada PX_POR_SEGUNDO.
-// − y + en los extremos ajustan de a 1 s (mantener apretado = repetir). Las
-// barras de arriba muestran cuántos segundos se llevan movidos en este gesto.
-const PX_POR_SEGUNDO = 14;
-const BARRAS_RUEDA = 10;
-function PerillaReloj({ onAjustar }) {
-  const arrastre = useRef(null);
-  const limpiarRef = useRef(null);
-  const [desplazamiento, setDesplazamiento] = useState(0);
-  const [neto, setNeto] = useState(0);
-  const ajustar = (paso) => {
-    onAjustar(paso);
-    setNeto((n) => n + paso);
-    clearTimeout(limpiarRef.current);
-    limpiarRef.current = setTimeout(() => setNeto(0), 1500);
-  };
-  useEffect(() => () => clearTimeout(limpiarRef.current), []);
-  const menos = useMantenerPulsado(() => { ajustar(-1); setDesplazamiento((d) => d - PX_POR_SEGUNDO); });
-  const mas = useMantenerPulsado(() => { ajustar(1); setDesplazamiento((d) => d + PX_POR_SEGUNDO); });
-  const empezar = (e) => {
-    arrastre.current = { x: e.clientX, acumulado: 0 };
-    e.currentTarget.setPointerCapture?.(e.pointerId);
-  };
-  const mover = (e) => {
-    const a = arrastre.current;
-    if (!a) return;
-    const dx = e.clientX - a.x;
-    a.x = e.clientX;
-    a.acumulado += dx;
-    setDesplazamiento((d) => d + dx);
-    while (a.acumulado >= PX_POR_SEGUNDO) { ajustar(1); a.acumulado -= PX_POR_SEGUNDO; }
-    while (a.acumulado <= -PX_POR_SEGUNDO) { ajustar(-1); a.acumulado += PX_POR_SEGUNDO; }
-  };
-  const soltar = () => { arrastre.current = null; };
-  const teclado = (e) => {
-    const paso = { ArrowUp: 1, ArrowRight: 1, ArrowDown: -1, ArrowLeft: -1 }[e.key];
-    if (!paso) return;
-    e.preventDefault();
-    ajustar(paso);
-    setDesplazamiento((d) => d + paso * PX_POR_SEGUNDO);
-  };
-  return (
-    <div className="mv-ruedita">
-      <div className="mv-ruedita-medidor" aria-hidden="true">
-        <div className="mv-ruedita-barras">
-          {Array.from({ length: BARRAS_RUEDA }, (_, i) => (
-            <span key={i} className={i < Math.abs(neto) ? 'on' : ''} style={{ height: `${30 + i * 7}%` }} />
-          ))}
-        </div>
-        <span className="mv-ruedita-neto">{neto ? `${neto > 0 ? '+' : ''}${neto} s` : ''}</span>
-      </div>
-      <div className="mv-ruedita-caja">
-        <button type="button" className="mv-ruedita-paso" aria-label="Restar un segundo" {...menos}>−</button>
-        <div
-          className="mv-ruedita-rodillo"
-          tabIndex={0}
-          aria-label="Rueda del reloj: deslizar a la derecha suma segundos, a la izquierda resta"
-          title="Deslizá con el pulgar: a la derecha suma, a la izquierda resta"
-          style={{ backgroundPositionX: `${desplazamiento}px` }}
-          onPointerDown={empezar}
-          onPointerMove={mover}
-          onPointerUp={soltar}
-          onPointerCancel={soltar}
-          onKeyDown={teclado}
-        />
-        <button type="button" className="mv-ruedita-paso" aria-label="Sumar un segundo" {...mas}>+</button>
-      </div>
-    </div>
-  );
-}
-
-function RuedaReloj({ segundos, corriendo, editando, minutosEdit, segundosEdit, onCambiarMinutos, onCambiarSegundos, onEmpezarEdicion, onConfirmarEdicion, onCancelarEdicion, onAjustar, onReiniciar }) {
-  const [pulsoBoton, setPulsoBoton] = useState(null);
-  const acumuladoRuedaRef = useRef(0);
-  const pulsoTimeoutRef = useRef(null);
-  const controlRef = useRef(null);
-  const onAjustarRef = useRef(onAjustar);
-  onAjustarRef.current = onAjustar;
-  const editandoRef = useRef(editando);
-  editandoRef.current = editando;
-
-  const destellar = (lado) => {
-    setPulsoBoton(lado);
-    clearTimeout(pulsoTimeoutRef.current);
-    pulsoTimeoutRef.current = setTimeout(() => setPulsoBoton(null), 220);
-  };
-
-  const subir = useMantenerPulsado(() => { onAjustar(PASO_RUEDA_SEGUNDOS); destellar('arriba'); });
-  const bajar = useMantenerPulsado(() => { onAjustar(-PASO_RUEDA_SEGUNDOS); destellar('abajo'); });
-
-  // Rueda de mouse/trackpad de verdad: girarla arriba de los botones ajusta
-  // el reloj sin tener que tocar nada — cómodo en escritorio, además del
-  // toque en celular/tablet. Va con addEventListener nativo (no onWheel de
-  // React) para poder llamar preventDefault de verdad y que no se
-  // scrollee la página al girarla arriba de la Mesa.
-  useEffect(() => {
-    const el = controlRef.current;
-    if (!el) return undefined;
-    const manejarRueda = (e) => {
-      if (editandoRef.current) return;
-      e.preventDefault();
-      acumuladoRuedaRef.current += e.deltaY;
-      while (acumuladoRuedaRef.current <= -ALTO_MUESCA_RUEDA_MOUSE) {
-        onAjustarRef.current(PASO_RUEDA_SEGUNDOS);
-        acumuladoRuedaRef.current += ALTO_MUESCA_RUEDA_MOUSE;
-        destellar('arriba');
-      }
-      while (acumuladoRuedaRef.current >= ALTO_MUESCA_RUEDA_MOUSE) {
-        onAjustarRef.current(-PASO_RUEDA_SEGUNDOS);
-        acumuladoRuedaRef.current -= ALTO_MUESCA_RUEDA_MOUSE;
-        destellar('abajo');
-      }
-    };
-    el.addEventListener('wheel', manejarRueda, { passive: false });
-    return () => el.removeEventListener('wheel', manejarRueda);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
-  useEffect(() => () => clearTimeout(pulsoTimeoutRef.current), []);
-
-  return (
-    <div className="mv-rueda-reloj">
-      {editando ? (
-        <span className="mv-rueda-edit">
-          <input
-            type="number" inputMode="numeric" min="0" max="99" autoFocus
-            value={minutosEdit}
-            onChange={(e) => onCambiarMinutos(e.target.value.replace(/[^0-9]/g, '').slice(0, 2))}
-            onKeyDown={(e) => { if (e.key === 'Enter') onConfirmarEdicion(); if (e.key === 'Escape') onCancelarEdicion(); }}
-            title="Minutos"
-          />
-          :
-          <input
-            type="number" inputMode="numeric" min="0" max="59"
-            value={segundosEdit}
-            onChange={(e) => onCambiarSegundos(e.target.value.replace(/[^0-9]/g, '').slice(0, 2))}
-            onKeyDown={(e) => { if (e.key === 'Enter') onConfirmarEdicion(); if (e.key === 'Escape') onCancelarEdicion(); }}
-            title="Segundos"
-          />
-          <button type="button" className="mv-pts-edit-btn ok" title="Guardar" onClick={onConfirmarEdicion}>✓</button>
-          <button type="button" className="mv-pts-edit-btn cancelar" title="Cancelar" onClick={onCancelarEdicion}>✕</button>
-        </span>
-      ) : (
-        <button type="button" className={`mv-rueda-valor ${corriendo ? 'corriendo' : ''}`} onClick={onEmpezarEdicion} title="Tocar para escribir el minuto:segundo exacto">
-          {formatearReloj(segundos)}
-        </button>
-      )}
-
-      <div className="mv-rueda-fila" ref={controlRef} title="Mantener apretado para subir/bajar rápido — también funciona con la rueda del mouse">
-        <button type="button" className="mv-pill mv-pill-reloj" onClick={() => onAjustar(-60)}>-1:00</button>
-        <div className="mv-rueda-botones">
-          <button type="button" className={`mv-rueda-btn ${pulsoBoton === 'arriba' ? 'pulso' : ''}`} title="Mantener para subir rápido — un toque suma 5s" {...subir}>▲</button>
-          <button type="button" className={`mv-rueda-btn ${pulsoBoton === 'abajo' ? 'pulso' : ''}`} title="Mantener para bajar rápido — un toque resta 5s" {...bajar}>▼</button>
-        </div>
-        <PerillaReloj onAjustar={onAjustar} />
-        <button type="button" className="mv-pill mv-pill-reloj" onClick={() => onAjustar(60)}>+1:00</button>
-      </div>
-
-      <button type="button" className="mv-pill" style={{ width: '100%' }} onClick={onReiniciar}>↺ Reiniciar</button>
-    </div>
-  );
-}
-
-// Corrección manual del marcador — para arreglar un error de carga sin
-// tener que deshacer jugada por jugada. Solo acepta dígitos: se limpia todo
-// lo que no sea número apenas se escribe, así nunca se puede mandar texto.
-function PuntosCorregibles({ valor, destacado, editando, valorEdit, onEmpezar, onCambiarValor, onConfirmar, onCancelar }) {
-  if (editando) {
-    return (
-      <span className="mv-pts-edit">
-        <input
-          type="number"
-          inputMode="numeric"
-          min="0"
-          max="999"
-          autoFocus
-          value={valorEdit}
-          onChange={(e) => onCambiarValor(e.target.value.replace(/[^0-9]/g, '').slice(0, 3))}
-          onKeyDown={(e) => {
-            if (e.key === 'Enter') onConfirmar();
-            if (e.key === 'Escape') onCancelar();
-          }}
-        />
-        <button type="button" className="mv-pts-edit-btn ok" title="Guardar" onClick={onConfirmar}>✓</button>
-        <button type="button" className="mv-pts-edit-btn cancelar" title="Cancelar" onClick={onCancelar}>✕</button>
-      </span>
-    );
-  }
-  return (
-    <span className="mv-pts-wrap">
-      <h1 className={`mv-equipo-pts ${destacado ? 'mv-pts-pulso' : ''}`}>{valor}</h1>
-      <button type="button" className="mv-pts-corregir" title="Corregir marcador" onClick={onEmpezar}>✎</button>
-    </span>
-  );
-}
-
-// Corrección manual de las faltas PERSONALES de un jugador — mismo patrón
-// que PuntosCorregibles (lápiz → número → ✓/✕), para arreglar un error de
-// carga (falta cargada al jugador equivocado, un toque de más) sin tener
-// que deshacer jugada por jugada. Solo tiene sentido con un jugador puntual
-// elegido — en juego rápido sin plantel no hay a quién corregirle nada acá.
-function FaltasCorregibles({ valor, editando, valorEdit, onEmpezar, onCambiarValor, onConfirmar, onCancelar }) {
-  if (editando) {
-    return (
-      <span className="mv-faltas-edit">
-        Faltas personales:
-        <input
-          type="number"
-          inputMode="numeric"
-          min="0"
-          max="20"
-          autoFocus
-          value={valorEdit}
-          onChange={(e) => onCambiarValor(e.target.value.replace(/[^0-9]/g, '').slice(0, 2))}
-          onKeyDown={(e) => {
-            if (e.key === 'Enter') onConfirmar();
-            if (e.key === 'Escape') onCancelar();
-          }}
-        />
-        <button type="button" className="mv-pts-edit-btn ok" title="Guardar" onClick={onConfirmar}>✓</button>
-        <button type="button" className="mv-pts-edit-btn cancelar" title="Cancelar" onClick={onCancelar}>✕</button>
-      </span>
-    );
-  }
-  return (
-    <span className="mv-faltas-edit">
-      Faltas personales: <strong>{valor}</strong>
-      <button type="button" className="mv-pts-corregir" title="Corregir faltas personales" onClick={onEmpezar}>✎</button>
-    </span>
-  );
-}
-
-// Corrección manual de las faltas de EQUIPO del período (las que disparan
-// el bonus, `partido.faltasPeriodoLocal/Visita` — ver el comentario junto a
-// mv-scorebar más abajo) — mismo lápiz → número → ✓/✕ que las dos de
-// arriba, pero compacto para convivir en la línea chica "F: N" del pie de
-// cada caja de equipo en vez de ocupar una línea propia. `enBonus` agrega
-// una clase CSS que resalta la caja (borde/texto de alerta) en cuanto llega
-// a 4 (FIBA: penalización desde la 4ª falta de equipo del cuarto) — usa
-// directamente `bonusLocal/bonusVisita` del backend.
-function FaltasEquipoCorregibles({ valor, enBonus, editando, valorEdit, onEmpezar, onCambiarValor, onConfirmar, onCancelar }) {
-  if (editando) {
-    return (
-      <span className="mv-faltas-equipo-edit">
-        F:
-        <input
-          type="number"
-          inputMode="numeric"
-          min="0"
-          max="20"
-          autoFocus
-          value={valorEdit}
-          onChange={(e) => onCambiarValor(e.target.value.replace(/[^0-9]/g, '').slice(0, 2))}
-          onKeyDown={(e) => {
-            if (e.key === 'Enter') onConfirmar();
-            if (e.key === 'Escape') onCancelar();
-          }}
-        />
-        <button type="button" className="mv-pts-edit-btn ok" title="Guardar" onClick={onConfirmar}>✓</button>
-        <button type="button" className="mv-pts-edit-btn cancelar" title="Cancelar" onClick={onCancelar}>✕</button>
-      </span>
-    );
-  }
-  return (
-    <span className={`mv-faltas ${enBonus ? 'mv-faltas-bonus' : ''}`}>
-      F: {valor}{enBonus ? ' · BONUS' : ''}
-      <button type="button" className="mv-faltas-equipo-corregir" title="Corregir faltas de equipo" onClick={onEmpezar}>✎</button>
-    </span>
-  );
-}
-
-// Panel flotante de acciones — antes este bloque (prompt + grilla FIBA +
-// Cambio) vivía fijo en la columna central de la Mesa todo el tiempo, aunque
-// no hubiera nada elegido. Ahora aparece recién al elegir un jugador (o, en
-// juego rápido sin plantel, al tocar "Acciones Local/Visita"), así la
-// columna central queda con más lugar para el control de reloj/período.
-// Centrado con fondo con blur (mv-panel-fondo), mismo lenguaje que el resto
-// de los modales — antes quedaba anclado abajo de todo con position:fixed,
-// y en pantallas donde la Mesa no llenaba el viewport entero (p. ej.
-// pantalla completa con poco contenido) terminaba flotando lejos, ya
-// desconectado visualmente de la Mesa. Se cierra solo apenas se registra
-// una acción, con la ✕, o tocando afuera (mismo criterio que el resto de
-// los modales).
-//
-// Las acciones quedan agrupadas en 3 secciones SIEMPRE visibles (tiro/
-// juego/falta) — antes "FALTA" era un botón que había que tocar primero
-// para recién ahí ver los tipos, así que cargar una falta pedía dos toques
-// para decir lo mismo una sola vez. Ahora los 4 tipos están a la vista
-// desde que se abre el panel, un solo toque alcanza.
-function PanelAcciones({ equipoNombre, equipoLogoUrl, jugadorSeleccionado, equipoActivoTieneRoster, onAccion, onCerrar, faltasProps }) {
-  const deshabilitado = equipoActivoTieneRoster && !jugadorSeleccionado;
-
-  const disparar = (tipo, extra) => {
-    onAccion(tipo, extra);
-    onCerrar();
-  };
-
-  return (
-    <div className="mv-panel-fondo" onClick={onCerrar}>
-      <div className="mv-panel-acciones" onClick={(e) => e.stopPropagation()}>
-        <div className="mv-panel-acciones-header">
-          <button type="button" className="mv-panel-cerrar" onClick={onCerrar} title="Cerrar">✕</button>
-          <div className="mv-panel-titulo-wrap">
-            {equipoLogoUrl && <img className="mv-panel-logo" src={equipoLogoUrl} alt="" />}
-            <p className="mv-panel-titulo">Acciones {equipoNombre}</p>
-            {jugadorSeleccionado ? (
-              <p className="mv-prompt valido">#{jugadorSeleccionado.dorsal ?? '-'} {jugadorSeleccionado.nombre}</p>
-            ) : equipoActivoTieneRoster ? (
-              <p className="mv-prompt invalido">Seleccioná un jugador en cancha</p>
-            ) : null}
-          </div>
-        </div>
-
-        {jugadorSeleccionado && <FaltasCorregibles {...faltasProps} />}
-
-        <p className="mv-seccion-titulo">Acciones de tiro</p>
-        <div className="fiba-botones-grid">
-          <button className="btn-fiba tiro" disabled={deshabilitado} onClick={() => disparar('TIRO_LIBRE')}>Tiro Libre</button>
-          <button className="btn-fiba tiro" disabled={deshabilitado} onClick={() => disparar('PUNTO', { puntos: 2 })}>+2 PTS</button>
-          <button className="btn-fiba tiro" disabled={deshabilitado} onClick={() => disparar('PUNTO', { puntos: 3 })}>+3 PTS</button>
-        </div>
-
-        <p className="mv-seccion-titulo">Acciones de juego</p>
-        <div className="fiba-botones-grid">
-          <button className="btn-fiba juego" disabled={deshabilitado} onClick={() => disparar('REBOTE')}>REB</button>
-          <button className="btn-fiba juego" disabled={deshabilitado} onClick={() => disparar('ASISTENCIA')}>AST</button>
-          <button className="btn-fiba juego" disabled={deshabilitado} onClick={() => disparar('ROBO')}>ROBO</button>
-          <button className="btn-fiba juego" disabled={deshabilitado} onClick={() => disparar('PERDIDA')}>PÉRDIDA</button>
-        </div>
-
-        <p className="mv-seccion-titulo">Acciones de falta</p>
-        <div className="fiba-botones-grid">
-          {TIPOS_FALTA.map((t) => (
-            <button
-              key={t.id}
-              className="btn-fiba falta"
-              disabled={t.sinJugador ? false : deshabilitado}
-              onClick={() => disparar('FALTA', { tipoFalta: t.id, sinJugador: t.sinJugador })}
-            >
-              {t.etiqueta}
-            </button>
-          ))}
-        </div>
-
-        <button className="mv-btn-cambio" disabled={!jugadorSeleccionado} onClick={() => disparar('CAMBIO')}>⇄ Cambio</button>
-
-        {/* Aviso de "hay más para abajo" — con los botones más cuadrados
-            (ver .btn-fiba) el contenido no siempre entra sin scrollear, y el
-            vidrio esmerilado del panel se confunde con el fondo detrás
-            cuando el corte queda justo en el borde. position:sticky hace
-            que solo se vea mientras falte contenido por scrollear — al
-            llegar al final se funde sola, sin JS. */}
-        <div className="mv-panel-fade" aria-hidden="true" />
-      </div>
-    </div>
-  );
-}
-
-// Gestión avanzada: solo cambiar qué diseño usa el marcador — disparar
-// nómina/estadísticas y copiar el enlace viven en la pantalla principal de
-// la Mesa (ver más abajo), no hace falta abrir este panel para eso.
-function PanelEscenas({ escenas, disenos, onCambio }) {
-  const cambiarDiseno = async (escena, disenoId) => {
-    await api.actualizarEscena(escena.id, { diseno_id: disenoId });
-    onCambio();
-  };
-
-  const escenaMarcador = escenas.find((e) => e.tipo === 'marcador');
-  if (!escenaMarcador) return null;
-
-  return (
-    <div className="panel-jugadores">
-      <h2>Gestión de escenas</h2>
-      <div className="fila-form" style={{ background: 'rgba(10,132,255,.08)', borderRadius: 10, padding: '10px 12px' }}>
-        <strong>🔗 Diseño del marcador</strong>
-        <select
-          value={escenaMarcador.diseno_id || ''}
-          onChange={(ev) => cambiarDiseno(escenaMarcador, ev.target.value ? Number(ev.target.value) : null)}
-          title="Diseño (colores/tipografía/opciones) que usa este marcador"
-        >
-          <option value="">Clásico (sin personalizar)</option>
-          {disenos.map((d) => <option key={d.id} value={d.id}>{d.nombre}</option>)}
-        </select>
-      </div>
-    </div>
-  );
-}
 
 // `partidoId`/`embebido` existen para poder mostrar la Mesa embebida dentro
 // de "Personalizar diseño → Juego en vivo" (mismo componente, sin navegar a
@@ -895,6 +114,13 @@ export default function Mesa({ partidoId, embebido = false, onPartidoCambio }) {
   // `jugadorSeleccionadoId` (ver `mostrarPanelAcciones` más abajo).
   const [panelAccionesAbierto, setPanelAccionesAbierto] = useState(false);
   const [copiadoFooter, setCopiadoFooter] = useState(null);
+  const [verTodasJugadas, setVerTodasJugadas] = useState(false);
+  // Uso de esta tablet cuando hay dos operadores: 'completo' | 'reloj' | 'estadisticas'.
+  const [modoTablet, setModoTablet] = useState(() => { try { return localStorage.getItem('mesa_modo') || 'completo'; } catch { return 'completo'; } });
+  const elegirModoTablet = (m) => { setModoTablet(m); try { localStorage.setItem('mesa_modo', m); } catch { /* opcional */ } };
+  // Jugadas hechas sin conexión: quedan guardadas en este equipo (sobreviven a
+  // recargar la página) y se mandan en orden apenas vuelve la conexión.
+  const [pendientes, setPendientes] = useState(0);
   const [editandoPuntos, setEditandoPuntos] = useState(null);
   const [valorPuntosEdit, setValorPuntosEdit] = useState('');
   const [editandoFaltas, setEditandoFaltas] = useState(false);
@@ -917,11 +143,11 @@ export default function Mesa({ partidoId, embebido = false, onPartidoCambio }) {
   const [modalNomina, setModalNomina] = useState(null);
   const [modalQuinteto, setModalQuinteto] = useState(null);
   const [modalConvocados, setModalConvocados] = useState(null);
+  const [avisoQuinteto, setAvisoQuinteto] = useState('');
   // Lista de equipos guardados, para "Copiar la nómina de" dentro del popup
   // de "+ Nómina" (ver más abajo) — se pide recién al abrir ese popup, no
   // hace falta antes.
   const [equiposGuardados, setEquiposGuardados] = useState([]);
-  const [copiandoNominaMesa, setCopiandoNominaMesa] = useState(false);
   // Ventana de "Elegir/crear equipo guardado" (buscador por nombre/rama/
   // categoría) dentro de "+ Nómina" — boolean nomás, ya sabemos para qué
   // lado es por `modalNomina` (esta ventana solo se puede abrir con la de
@@ -959,12 +185,61 @@ export default function Mesa({ partidoId, embebido = false, onPartidoCambio }) {
   // equipo correcto después de ese cambio, no contra el que había al abrir
   // la Mesa.
   const equipoLocalIdRef = useRef(null);
+  // Sustitución obligatoria cerrada con "Seguir sin cambiar (no hay banca)":
+  // no se vuelve a abrir sola con cada 'estado' que llega.
+  const cambiosOmitidosRef = useRef(new Set());
   const equipoVisitaIdRef = useRef(null);
 
-  const cargarEscenas = () => {
-    api.listarEscenas(id).then((d) => setEscenas(d.escenas));
-    api.listarDisenos().then((d) => setDisenos(d.disenos));
+  const colaKey = `mesa_cola_${id}`;
+  const leerCola = () => { try { return JSON.parse(localStorage.getItem(colaKey)) || []; } catch { return []; } };
+  const guardarCola = (cola) => {
+    try { if (cola.length) localStorage.setItem(colaKey, JSON.stringify(cola)); else localStorage.removeItem(colaKey); } catch { /* sin almacenamiento: se pierde al recargar */ }
+    setPendientes(cola.length);
   };
+  const encolar = (accion) => guardarCola([...leerCola(), accion]);
+  const enviarCola = (socket) => {
+    const cola = leerCola();
+    cola.forEach((accion) => socket.emit('accion', { ...accion, token: getToken() }));
+    guardarCola([]);
+  };
+  useEffect(() => { setPendientes(leerCola().length); /* eslint-disable-next-line react-hooks/exhaustive-deps */ }, [id]);
+
+  // Partido en curso: pantalla siempre encendida (la tablet no se apaga sola)
+  // y aviso del navegador antes de cerrar o recargar la pestaña.
+  const enCurso = partido?.estado === 'en_curso';
+  useEffect(() => {
+    if (!enCurso) return undefined;
+    let lock = null;
+    let vivo = true;
+    const pedirPantalla = () => navigator.wakeLock?.request('screen').then((l) => { if (vivo) lock = l; else l.release(); }).catch(() => {});
+    const alVolver = () => { if (document.visibilityState === 'visible') pedirPantalla(); };
+    const antesDeSalir = (e) => { e.preventDefault(); e.returnValue = ''; };
+    pedirPantalla();
+    document.addEventListener('visibilitychange', alVolver);
+    window.addEventListener('beforeunload', antesDeSalir);
+    return () => {
+      vivo = false;
+      lock?.release().catch(() => {});
+      document.removeEventListener('visibilitychange', alVolver);
+      window.removeEventListener('beforeunload', antesDeSalir);
+    };
+  }, [enCurso]);
+
+  const cargarEscenas = () => {
+    api.listarEscenas(id).then((d) => setEscenas(d.escenas)).catch(() => {});
+  };
+  // Los diseños (pesados) solo hacen falta para "Escenas" y la presentación:
+  // se piden al abrir una de las dos, no al entrar a la Mesa.
+  const disenosPedidosRef = useRef(false);
+  const pedirDisenos = () => {
+    if (disenosPedidosRef.current) return;
+    disenosPedidosRef.current = true;
+    api.listarDisenos().then((d) => setDisenos(d.disenos)).catch(() => { disenosPedidosRef.current = false; });
+  };
+  useEffect(() => {
+    if (mostrarGestionEscenas) pedirDisenos();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [mostrarGestionEscenas]);
 
   // "Pantalla completa" agranda la Mesa de control (el tablero de acciones)
   // — el marcador con animaciones para OBS vive únicamente en su propio
@@ -1048,23 +323,19 @@ export default function Mesa({ partidoId, embebido = false, onPartidoCambio }) {
 
   useEffect(() => {
     let activo = true;
-    api.obtenerPartido(id).then(async (d) => {
+    api.obtenerPartido(id).then((d) => {
       if (!activo) return;
       setPartido(d.partido);
-      const [local, visita] = await Promise.all([
-        api.listarJugadores(d.partido.equipoLocal.id),
-        api.listarJugadores(d.partido.equipoVisita.id),
-      ]);
-      if (!activo) return;
-      setRosterLocalCompleto(local.jugadores);
-      setRosterVisitaCompleto(visita.jugadores);
       equipoLocalIdRef.current = d.partido.equipoLocal.id;
       equipoVisitaIdRef.current = d.partido.equipoVisita.id;
+      // Nóminas, escenas y socket a la vez (antes el socket esperaba a las nóminas).
+      api.listarJugadores(d.partido.equipoLocal.id, d.partido.id).then((r) => activo && equipoLocalIdRef.current === d.partido.equipoLocal.id && setRosterLocalCompleto(r.jugadores)).catch(() => {});
+      api.listarJugadores(d.partido.equipoVisita.id, d.partido.id).then((r) => activo && equipoVisitaIdRef.current === d.partido.equipoVisita.id && setRosterVisitaCompleto(r.jugadores)).catch(() => {});
       cargarEscenas();
 
       const socket = crearSocket();
       socketRef.current = socket;
-      socket.on('connect', () => { setConectado(true); socket.emit('unirse_mesa', { publicToken: d.partido.publicToken }); });
+      socket.on('connect', () => { setConectado(true); socket.emit('unirse_mesa', { publicToken: d.partido.publicToken }); enviarCola(socket); });
       socket.on('disconnect', () => setConectado(false));
       socket.io.on('reconnect_attempt', () => setConectado(false));
       socket.on('estado', (estado) => {
@@ -1076,11 +347,11 @@ export default function Mesa({ partidoId, embebido = false, onPartidoCambio }) {
         // acá mismo NUNCA cambia de equipo, así que no dispara esto.
         if (estado.equipoLocal.id !== equipoLocalIdRef.current) {
           equipoLocalIdRef.current = estado.equipoLocal.id;
-          api.listarJugadores(estado.equipoLocal.id).then((r) => activo && setRosterLocalCompleto(r.jugadores));
+          api.listarJugadores(estado.equipoLocal.id, estado.id).then((r) => activo && equipoLocalIdRef.current === estado.equipoLocal.id && setRosterLocalCompleto(r.jugadores)).catch(() => {});
         }
         if (estado.equipoVisita.id !== equipoVisitaIdRef.current) {
           equipoVisitaIdRef.current = estado.equipoVisita.id;
-          api.listarJugadores(estado.equipoVisita.id).then((r) => activo && setRosterVisitaCompleto(r.jugadores));
+          api.listarJugadores(estado.equipoVisita.id, estado.id).then((r) => activo && equipoVisitaIdRef.current === estado.equipoVisita.id && setRosterVisitaCompleto(r.jugadores)).catch(() => {});
         }
       });
       // El plantel de un equipo se puede tocar desde OTRO lado (la página
@@ -1091,11 +362,16 @@ export default function Mesa({ partidoId, embebido = false, onPartidoCambio }) {
       // `d.partido`, que quedó fijo en el momento de montar) para seguir
       // funcionando bien después de un cambio de equipo por reinicio.
       socket.on('roster_actualizado', ({ equipoId, jugadores }) => {
-        if (equipoId === equipoLocalIdRef.current) setRosterLocalCompleto(jugadores);
-        else if (equipoId === equipoVisitaIdRef.current) setRosterVisitaCompleto(jugadores);
+        // El aviso trae solo el plantel guardado: se conservan los "solo este partido".
+        const conTemporales = (prev) => [...jugadores, ...prev.filter((j) => j.temporal)];
+        if (equipoId === equipoLocalIdRef.current) setRosterLocalCompleto(conTemporales);
+        else if (equipoId === equipoVisitaIdRef.current) setRosterVisitaCompleto(conTemporales);
       });
       socket.on('jugada', (jugada) => setJugadas((prev) => [jugada, ...prev].slice(0, 30)));
-      socket.on('jugada_deshecha', () => setJugadas((prev) => prev.slice(1)));
+      socket.on('jugada_deshecha', ({ eventoId } = {}) => setJugadas((prev) => {
+        const i = eventoId ? prev.findIndex((j) => j.eventoId === eventoId) : 0;
+        return i < 0 ? prev : prev.filter((_, k) => k !== i);
+      }));
       // Estado en vivo de la transmisión: el servidor lo recuerda y lo
       // reenvía al conectarse — así dos Mesas abiertas (o una recargada)
       // muestran siempre el botón en el estado real.
@@ -1149,18 +425,12 @@ export default function Mesa({ partidoId, embebido = false, onPartidoCambio }) {
 
   const emitirAccion = (tipo, payload = {}) => {
     if (!socketRef.current || !partido) return;
-    socketRef.current.emit('accion', { publicToken: partido.publicToken, tipo, token: getToken(), payload });
+    if (TIPOS_VIBRAR.has(tipo)) navigator.vibrate?.(15);
+    const accion = { publicToken: partido.publicToken, tipo, payload };
+    if (socketRef.current.connected) socketRef.current.emit('accion', { ...accion, token: getToken() });
+    else encolar(accion);
   };
 
-  // Reloj interpolado (mismo cálculo que OBS): no espera el tick del servidor.
-  const relojVivo = useRelojVivo(partido);
-  // Bocina al llegar a 0:00 el reloj de juego (fin de cuarto).
-  const relojPrevioRef = useRef(null);
-  useEffect(() => {
-    const previo = relojPrevioRef.current;
-    relojPrevioRef.current = relojVivo;
-    if (bocinaActiva && previo > 0 && relojVivo <= 0) sonarBocina(1.2);
-  }, [relojVivo, bocinaActiva]);
   const alternarBocina = () => setBocinaActiva((v) => {
     try { localStorage.setItem('mesa_bocina', v ? 'no' : 'si'); } catch { /* opcional */ }
     if (!v) sonarBocina(0.25, 520); // muestra cómo suena
@@ -1170,7 +440,7 @@ export default function Mesa({ partidoId, embebido = false, onPartidoCambio }) {
   const describirUltima = (u) => {
     if (!u) return '';
     const equipo = u.equipo === 'visita' ? partido.equipoVisita.nombre : partido.equipoLocal.nombre;
-    const que = { PUNTO: `+${u.puntos}`, TIRO_LIBRE: `TL ${u.puntos}`, FALTA: 'Falta', REBOTE: 'Rebote', ASISTENCIA: 'Asistencia', ROBO: 'Robo', PERDIDA: 'Pérdida', TIMEOUT: 'Tiempo muerto' }[u.tipo] || u.tipo;
+    const que = { PUNTO: `+${u.puntos}`, TIRO_LIBRE: `TL ${u.puntos}`, FALTA: 'Falta', REBOTE: 'Rebote', ASISTENCIA: 'Asistencia', ROBO: 'Robo', PERDIDA: 'Pérdida', TIMEOUT: 'Tiempo muerto', TAPON: 'Tapón', TIRO_FALLADO: `${u.puntos}P fallado` }[u.tipo] || u.tipo;
     return `${que} ${equipo}${u.jugador ? ` (${u.jugador})` : ''}`;
   };
   // Teclado: solo con la Mesa en vivo a la vista (también embebida en "Juego en vivo").
@@ -1183,7 +453,6 @@ export default function Mesa({ partidoId, embebido = false, onPartidoCambio }) {
     equipo: (e) => { setEquipoActivo(e); setJugadorSeleccionadoId(null); },
     deshacer: deshacerUltima,
   });
-  const posesionViva = useRelojPosesion(partido);
   const destacarTimeoutLocal = useDestaque(partido?.timeoutsLocal);
   const destacarTimeoutVisita = useDestaque(partido?.timeoutsVisita);
   // Pulso breve cada vez que cambia el marcador (anotó, o se corrigió a
@@ -1256,7 +525,7 @@ export default function Mesa({ partidoId, embebido = false, onPartidoCambio }) {
   // marcara "mantener", así que en la práctica esa elección de más solo
   // agregaba pasos para algo que hoy es siempre el mismo resultado.
   const reiniciarPartido = () => {
-    if (!window.confirm('¿Reiniciar el partido? Vuelve el marcador, faltas, reloj y estadísticas a cero, y deja la nómina de ambos equipos vacía para cargarla de nuevo. El enlace de transmisión no cambia.')) return;
+    if (!window.confirm('¿Reiniciar el partido? Vuelve el marcador, faltas, reloj y estadísticas a cero, y deja la mesa sin nómina para elegirla de nuevo (los equipos guardados no se tocan). El enlace de transmisión no cambia.')) return;
     emitirAccion('PARTIDO_REINICIAR');
     setJugadas([]);
   };
@@ -1266,53 +535,18 @@ export default function Mesa({ partidoId, embebido = false, onPartidoCambio }) {
     api.listarEquipos().then((d) => setEquiposGuardados(d.equipos)).catch(() => setEquiposGuardados([]));
   };
 
-  // "Copiar la nómina de" dentro de "+ Nómina" (ver ModalRoster más abajo)
-  // — mismo mecanismo que ya usa "Personalizar tablero → Equipos"
-  // (copiarNominaDesde en EquipoFicha.jsx): el backend REEMPLAZA la nómina
-  // actual de este equipo por la del origen elegido (protegiendo jugadores
-  // con jugadas ya registradas), así que acá también se reemplaza el
-  // estado entero en vez de sumarlo. Si alguien que estaba en cancha ya no
-  // forma parte de la nómina nueva, sale también del quinteto (mismo
-  // criterio que eliminarJugadorDeRoster).
-  const copiarNominaEnMesa = async (equipoKey, origenIdTexto) => {
-    const origenId = Number(origenIdTexto);
-    if (!origenId) return;
-    const equipoDestino = equipoKey === 'local' ? partido.equipoLocal : partido.equipoVisita;
-    setCopiandoNominaMesa(true);
-    setError('');
-    try {
-      const { jugadores } = await api.copiarNomina(equipoDestino.id, origenId);
-      (equipoKey === 'local' ? setRosterLocalCompleto : setRosterVisitaCompleto)(jugadores);
-      const idsNuevos = new Set(jugadores.map((j) => j.id));
-      const quinteto = equipoKey === 'local' ? partido.quintetoLocalIds : partido.quintetoVisitaIds;
-      const quintetoFiltrado = quinteto.filter((id) => idsNuevos.has(id));
-      if (quintetoFiltrado.length !== quinteto.length) cambiarQuinteto(equipoKey, quintetoFiltrado);
-    } catch (err) {
-      setError(err.message);
-    } finally {
-      setCopiandoNominaMesa(false);
-    }
+  // La nómina de cada lado es un equipo guardado usado TAL CUAL (no se copia
+  // ni se borra nada de "Equipos"); equipoId null deja el lado sin nómina.
+  // El 'estado' que vuelve trae el equipo nuevo y el listener de arriba
+  // pide su plantel.
+  const elegirNominaEnMesa = (equipoKey, equipoId) => {
+    if (partido.ultimaJugada && !window.confirm('Ya hay jugadas cargadas. Al cambiar la nómina, las estadísticas por jugador de la nómina actual dejan de verse en este partido (el marcador no cambia). ¿Seguir?')) return;
+    emitirAccion('NOMINA_ELEGIR', { equipo: equipoKey, equipoId });
   };
-
-  // "Vaciar nómina de este partido" — saca a todo el plantel de ESTE
-  // equipo (protegiendo a quien ya tenga jugadas registradas), sin tocar
-  // el plantel guardado de ningún otro equipo en "Equipos". Mismo criterio
-  // de quinteto que copiarNominaEnMesa: si alguien que estaba en cancha ya
-  // no forma parte de la nómina, sale también del quinteto.
-  const vaciarNominaEnMesa = async (equipoKey) => {
+  const quitarNominaEnMesa = (equipoKey) => {
     const equipo = equipoKey === 'local' ? partido.equipoLocal : partido.equipoVisita;
-    if (!window.confirm(`¿Vaciar la nómina de ${equipo.nombre} para este partido? No se borra el plantel guardado en "Equipos" — solo se saca de este partido. A quien ya tenga jugadas anotadas no se lo puede sacar.`)) return;
-    setError('');
-    try {
-      const { jugadores } = await api.vaciarNomina(equipo.id);
-      (equipoKey === 'local' ? setRosterLocalCompleto : setRosterVisitaCompleto)(jugadores);
-      const idsNuevos = new Set(jugadores.map((j) => j.id));
-      const quinteto = equipoKey === 'local' ? partido.quintetoLocalIds : partido.quintetoVisitaIds;
-      const quintetoFiltrado = quinteto.filter((id) => idsNuevos.has(id));
-      if (quintetoFiltrado.length !== quinteto.length) cambiarQuinteto(equipoKey, quintetoFiltrado);
-    } catch (err) {
-      setError(err.message);
-    }
+    if (!window.confirm(`¿Quitar la nómina de ${equipo.nombre} de la mesa? El equipo guardado en "Equipos" no se toca.`)) return;
+    emitirAccion('NOMINA_ELEGIR', { equipo: equipoKey, equipoId: null });
   };
 
   // En cuanto alguien en cancha llega a 5 faltas (o se descalifica por
@@ -1329,7 +563,8 @@ export default function Mesa({ partidoId, embebido = false, onPartidoCambio }) {
       ...partido.equipoVisita.roster.filter((j) => partido.quintetoVisitaIds.includes(j.id) && j.descalificado).map((j) => ({ ...j, equipo: 'visita' })),
     ];
     if (descalificados.length === 0) return;
-    const primero = descalificados[0];
+    const primero = descalificados.find((j) => !cambiosOmitidosRef.current.has(j.id));
+    if (!primero) return;
     setAccionPendiente((actual) => {
       if (actual?.tipo === 'CAMBIO' && actual?.forzado && actual?.jugadorId === primero.id) return actual;
       return { tipo: 'CAMBIO', equipo: primero.equipo, jugadorId: primero.id, forzado: true };
@@ -1400,14 +635,16 @@ export default function Mesa({ partidoId, embebido = false, onPartidoCambio }) {
     return base.map((j) => ({ ...j, ...(statsPorId.get(j.id) || {}) }));
   };
 
+  // Una sola pasada por render (antes se recalculaba ~12 veces por render).
+  const rosterJuego = { local: rosterConStats('local'), visita: rosterConStats('visita') };
   const enCanchaDelEquipo = (equipoKey) => {
     const quinteto = equipoKey === 'local' ? partido.quintetoLocalIds : partido.quintetoVisitaIds;
-    return rosterConStats(equipoKey).filter((j) => quinteto.includes(j.id));
+    return rosterJuego[equipoKey].filter((j) => quinteto.includes(j.id));
   };
 
   const bancaDelEquipo = (equipoKey) => {
     const quinteto = equipoKey === 'local' ? partido.quintetoLocalIds : partido.quintetoVisitaIds;
-    return rosterConStats(equipoKey).filter((j) => !quinteto.includes(j.id));
+    return rosterJuego[equipoKey].filter((j) => !quinteto.includes(j.id));
   };
 
   // Quién arranca en cancha se elige (y se puede volver a elegir en
@@ -1441,6 +678,24 @@ export default function Mesa({ partidoId, embebido = false, onPartidoCambio }) {
     (equipoKey === 'local' ? setRosterLocalCompleto : setRosterVisitaCompleto)((r) => r.filter((j) => j.id !== jugadorId));
     const quinteto = equipoKey === 'local' ? partido.quintetoLocalIds : partido.quintetoVisitaIds;
     if (quinteto.includes(jugadorId)) cambiarQuinteto(equipoKey, quinteto.filter((id) => id !== jugadorId));
+  };
+
+  // ✕ de un jugador en "+ Nómina": sale de ESTE partido (deja de estar
+  // convocado), no del equipo guardado. Los "solo este partido" sí se borran.
+  const quitarJugadorDeMesa = async (equipoKey, jugador, opciones) => {
+    if (jugador.temporal) {
+      await api.eliminarJugador(jugador.id, opciones);
+      eliminarJugadorDeRoster(equipoKey, jugador.id);
+      return;
+    }
+    const restantes = rosterJuego[equipoKey].map((j) => j.id).filter((jid) => jid !== jugador.id);
+    if (restantes.length === 0) emitirAccion('NOMINA_ELEGIR', { equipo: equipoKey, equipoId: null });
+    else cambiarConvocados(equipoKey, restantes);
+  };
+  const agregarJugadorEnMesa = (equipoKey, jugador) => {
+    (equipoKey === 'local' ? setRosterLocalCompleto : setRosterVisitaCompleto)((r) => [...r, jugador]);
+    const convocados = equipoKey === 'local' ? partido.convocadosLocalIds : partido.convocadosVisitaIds;
+    if (convocados?.length) cambiarConvocados(equipoKey, [...convocados, jugador.id]);
   };
 
   // En juego rápido (sin plantel), tocar "Acciones Local/Visita" es lo que
@@ -1480,7 +735,7 @@ export default function Mesa({ partidoId, embebido = false, onPartidoCambio }) {
   // se registran a nivel de equipo (jugadorId null) — no hace sentido exigir
   // elegir un jugador que no existe. Con plantel, se sigue pidiendo elegirlo
   // (así se mantienen las estadísticas por jugador).
-  const equipoActivoTieneRoster = (equipoActivo === 'local' ? rosterLocalCompleto : rosterVisitaCompleto).length > 0;
+  const equipoActivoTieneRoster = rosterJuego[equipoActivo].length > 0;
 
   // El panel flotante de acciones se muestra al elegir un jugador en cancha
   // (con plantel) o, en juego rápido sin plantel, recién al tocar
@@ -1522,7 +777,19 @@ export default function Mesa({ partidoId, embebido = false, onPartidoCambio }) {
     <div className="mv-jugadas">
       <h6>Últimas acciones</h6>
       <ul className="mv-jugadas-lista">
-        {jugadas.slice(0, 3).map((j, idx) => <li key={idx}>{j.texto}</li>)}
+        {jugadas.slice(0, verTodasJugadas ? 30 : 3).map((j, idx) => (
+          <li key={`${j.ts}-${idx}`}>
+            <span>{j.texto}</span>
+            {j.eventoId && (
+              <button type="button" className="mv-jugada-deshacer" title="Deshacer esta jugada" onClick={() => {
+                if (window.confirm(`¿Deshacer "${j.texto}"? Se descuenta del marcador y de las estadísticas.`)) emitirAccion('DESHACER', { eventoId: j.eventoId });
+              }}>↶</button>
+            )}
+          </li>
+        ))}
+        {jugadas.length > 3 && (
+          <li className="mv-jugadas-mas"><button type="button" className="btn-link" onClick={() => setVerTodasJugadas((v) => !v)}>{verTodasJugadas ? 'Ver menos' : `Ver todas (${jugadas.length})`}</button></li>
+        )}
         {jugadas.length === 0 && <li className="mv-jugadas-vacio">Todavía no hay acciones registradas.</li>}
       </ul>
     </div>
@@ -1574,7 +841,13 @@ export default function Mesa({ partidoId, embebido = false, onPartidoCambio }) {
     clearTimeout(presentacionTimerRef.current);
     setPresentacionAuto(null);
   };
-  const segundosDiseno = Number(disenos.find((d) => d.id === escenaMarcadorActual?.diseno_id)?.config?.presentacionSegundosJugador) || 4;
+  const segundosDiseno = Number(escenaMarcadorActual?.capas?.presentacionSegundosJugador) || 4;
+  // Capas que el diseño tiene apagadas: sus botones se desactivan (si no, se tocan y no sale nada al aire).
+  // Sin diseño personalizado todas están prendidas (mismo criterio que EscenaPublica).
+  const capaApagada = (clave) => escenaMarcadorActual?.capas?.[clave] === false;
+  const sinNomina = capaApagada('mostrarNomina');
+  const sinIntertanto = capaApagada('mostrarIntertanto');
+  const avisoCapa = 'Apagado en el diseño del marcador (Personalizar)';
   const segundosPorJugador = segundosPresentacion ?? segundosDiseno;
   const iniciarPresentacion = () => {
     clearTimeout(presentacionTimerRef.current);
@@ -1590,6 +863,14 @@ export default function Mesa({ partidoId, embebido = false, onPartidoCambio }) {
     };
     paso(0);
   };
+
+  // Dos operadores: una tablet maneja reloj/período/posesión/tiempos muertos y
+  // la otra las jugadas con estadísticas. Cada una elige su uso (se recuerda en el equipo).
+  const selectorModoTablet = (
+    <div className="mt-tipo mv-config-tipos" role="group" aria-label="Uso de esta tablet">
+      {MODOS_TABLET.map((m) => <button key={m.id} type="button" title={m.ayuda} className={modoTablet === m.id ? 'activo' : ''} onClick={() => elegirModoTablet(m.id)}>{m.etiqueta}</button>)}
+    </div>
+  );
 
   // Piezas que cada tipo de mesa ubica en otro lugar (mismos botones, mismas acciones).
   const botonesPantallas = [['previa', '🎬 Previa'], ['final', '🏁 Final'], ['mvp', '⭐ Jugadora del partido']].map(([modo, etiqueta]) => (
@@ -1611,7 +892,8 @@ export default function Mesa({ partidoId, embebido = false, onPartidoCambio }) {
       </button>
       <button
         className={`mv-pill ${intertantoActivo ? 'mv-pill-alerta' : 'mv-pill-destacada'}`}
-        title="Muestra en la transmisión el resumen entre cuartos: marcador, puntos por cuarto y, si hay nóminas, comparativa y líderes. Se quita solo al volver a arrancar el reloj."
+        disabled={sinIntertanto && !intertantoActivo}
+        title={sinIntertanto ? avisoCapa : 'Muestra en la transmisión el resumen entre cuartos: marcador, puntos por cuarto y, si hay nóminas, comparativa y líderes. Se quita solo al volver a arrancar el reloj.'}
         onClick={alternarIntertanto}
       >
         {intertantoActivo ? '■ Quitar Intertanto' : '📊 Intertanto'}
@@ -1626,17 +908,19 @@ export default function Mesa({ partidoId, embebido = false, onPartidoCambio }) {
   const disparadoresMesa = (
     <div className="mv-disparadores mv-disparadores-compacto">
       <div className="mv-aire-botones">
-        <button className="mv-pill" title="Mostrar la nómina de Local" onClick={() => reproducirNomina('local')}>👥 Nómina Local</button>
-        <button className="mv-pill" title="Mostrar la nómina de Visita" onClick={() => reproducirNomina('visita')}>👥 Nómina Visita</button>
-        <button className="mv-pill" title="Mostrar las dos nóminas" onClick={() => reproducirNomina('ambos')}>👥 Ambas nóminas</button>
+        <button className="mv-pill" disabled={sinNomina} title={sinNomina ? avisoCapa : 'Mostrar la nómina de Local'} onClick={() => reproducirNomina('local')}>👥 Nómina Local</button>
+        <button className="mv-pill" disabled={sinNomina} title={sinNomina ? avisoCapa : 'Mostrar la nómina de Visita'} onClick={() => reproducirNomina('visita')}>👥 Nómina Visita</button>
+        <button className="mv-pill" disabled={sinNomina} title={sinNomina ? avisoCapa : 'Mostrar las dos nóminas'} onClick={() => reproducirNomina('ambos')}>👥 Ambas nóminas</button>
         <button
           className={`mv-pill mv-pill-destacada ${mostrarPresentacion ? 'activo' : ''}`}
-          title="Presentar a cada jugador/a de a uno, con foto y nombre en grande"
+          disabled={sinNomina}
+          title={sinNomina ? avisoCapa : 'Presentar a cada jugador/a de a uno, con foto y nombre en grande'}
           onClick={() => { setAireAbierto(false); setMostrarPresentacion(true); }}
         >
           🎬 Presentar jugadores
         </button>
       </div>
+      {sinNomina && <p className="mv-texto-tenue" style={{ margin: '4px 0 0', fontSize: 12 }}>La nómina está apagada en el diseño de este marcador: prendela en Personalizar → Nómina para usar estos botones.</p>}
       <label className="mv-check-detalle mv-aire-check" title="Ocultar el marcador mientras se muestra la nómina">
         <input type="checkbox" checked={ocultarMarcador} onChange={(e) => setOcultarMarcador(e.target.checked)} />
         Ocultar el marcador mientras se muestra la nómina
@@ -1654,6 +938,8 @@ export default function Mesa({ partidoId, embebido = false, onPartidoCambio }) {
           <div className="mt-tipo" role="group" aria-label="Tipo de mesa">
             {TIPOS_MESA.map((t) => <button key={t.id} type="button" className={tipoMesa === t.id ? 'activo' : ''} onClick={() => elegirTipoMesa(t.id)}>{t.etiqueta}</button>)}
           </div>
+          <span>Uso</span>
+          {selectorModoTablet}
         </div>
       )}
       {!(modoApp && partido.estado === 'en_curso') && <div className="fila-form">
@@ -1673,7 +959,7 @@ export default function Mesa({ partidoId, embebido = false, onPartidoCambio }) {
           "en_curso" directo a la mesa en vivo. */}
 
       {partido.estado === 'en_curso' && (
-        <div className={`mv-wrap mv-tipo-${tipoMesa} ${temaMesa !== 'original' ? `mt-tema mt-tema-${temaMesa}` : ''} ${modoApp ? 'mv-app' : ''} mv-columna-control ${ladoDerecho ? '' : 'mv-control-centro'} ${modoApp || enPantallaCompleta ? 'mv-pantalla-completa' : ''}`} ref={mesaEnVivoRef} style={{ '--mt-local': partido.equipoLocal.color || '#ff3b30', '--mt-visita': partido.equipoVisita.color || '#0a84ff' }}>
+        <div className={`mv-wrap mv-tipo-${tipoMesa} ${temaMesa !== 'original' ? `mt-tema mt-tema-${temaMesa}` : ''} ${modoApp ? 'mv-app' : ''} mv-columna-control ${ladoDerecho ? '' : 'mv-control-centro'} ${modoApp || enPantallaCompleta ? 'mv-pantalla-completa' : ''} ${modoTablet !== 'completo' ? `mv-modo-${modoTablet}` : ''}`} ref={mesaEnVivoRef} style={{ '--mt-local': partido.equipoLocal.color || '#ff3b30', '--mt-visita': partido.equipoVisita.color || '#0a84ff' }}>
           {finCuarto && (
             <div className="mv-fin-cuarto" role="dialog" aria-label="Fin del cuarto">
               <div className="mv-fin-cuarto-cabeza">
@@ -1729,8 +1015,8 @@ export default function Mesa({ partidoId, embebido = false, onPartidoCambio }) {
                 <button className="mv-pill mv-deshacer" disabled={!partido.ultimaJugada} onClick={deshacerUltima} title={partido.ultimaJugada ? `Deshacer: ${describirUltima(partido.ultimaJugada)} (Ctrl+Z)` : 'Nada para deshacer'}>
                   ↶ {partido.ultimaJugada ? <>Deshacer <small>{describirUltima(partido.ultimaJugada)}</small></> : 'Nada para deshacer'}
                 </button>
-                <span className={`mv-pill ${conectado ? 'mv-ok' : 'mv-pill-alerta'}`} title={conectado ? 'Conectado al servidor' : 'Sin conexión: las jugadas se guardan y se envían solas al volver'}>
-                  {conectado ? '🟢 Conectado' : '🔴 Sin conexión'}
+                <span className={`mv-pill ${conectado ? 'mv-ok' : 'mv-pill-alerta'}`} title={conectado ? 'Conectado al servidor' : 'Sin conexión: las jugadas se guardan en este equipo y se envían solas al volver'}>
+                  {conectado ? '🟢 Conectado' : `🔴 Sin conexión${pendientes ? ` · ${pendientes} por enviar` : ''}`}
                 </span>
                 {escenaMarcadorActual && (
                   <span className={`mv-pill ${viewersMarcador > 0 ? 'mv-ok' : 'mv-pill-alerta'}`} title="Fuentes (OBS u otro navegador) con el enlace del marcador abierto">
@@ -1745,7 +1031,7 @@ export default function Mesa({ partidoId, embebido = false, onPartidoCambio }) {
             <>
           <div className="mv-topbar">
             <span className={`mv-pill ${conectado ? '' : 'mv-pill-alerta'}`} title={conectado ? 'Conectado al servidor' : 'Sin conexión: las jugadas se guardan y se envían solas al volver'}>
-              {conectado ? '🟢 Conectado' : '🔴 Sin conexión · se envía al volver'}
+              {conectado ? '🟢 Conectado' : `🔴 Sin conexión · ${pendientes ? `${pendientes} por enviar` : 'se envía al volver'}`}
             </span>
             <button className="mv-pill" disabled={!partido.ultimaJugada} onClick={deshacerUltima} title="Deshacer la última jugada (Ctrl+Z)">
               ↶ {partido.ultimaJugada ? `Deshacer: ${describirUltima(partido.ultimaJugada)}` : 'Nada para deshacer'}
@@ -1835,6 +1121,8 @@ export default function Mesa({ partidoId, embebido = false, onPartidoCambio }) {
                 <div className="mt-tipo mv-config-tipos" role="group" aria-label="Tipo de mesa">
                   {TIPOS_MESA.map((t) => <button key={t.id} type="button" className={tipoMesa === t.id ? 'activo' : ''} onClick={() => elegirTipoMesa(t.id)}>{t.etiqueta}</button>)}
                 </div>
+                <p className="mv-config-seccion">Uso de esta tablet</p>
+                {selectorModoTablet}
                 <p className="mv-config-seccion">Estilo y color</p>
                 <div className="mv-config-colores">
                   {TEMAS_MESA.map((t) => (
@@ -1983,9 +1271,7 @@ export default function Mesa({ partidoId, embebido = false, onPartidoCambio }) {
               {/* Solo lectura acá — el control de verdad (editar a mano,
                   subir/bajar rápido) vive debajo de "Control de Partido",
                   más grande y pensado para el dedo, no para leer de reojo. */}
-              <span className={`mv-reloj-lectura ${partido.relojCorriendo ? 'corriendo' : ''}`}>
-                {formatearRelojVivo(relojVivo)}
-              </span>
+              <RelojLectura partido={partido} bocinaActiva={bocinaActiva} />
               <h4 className="mv-periodo-label">{etiquetaPeriodo(partido.periodo)}</h4>
               <button className="mv-btn-posesion" onClick={() => emitirAccion('POSESION_TOGGLE')} title="Cambiar posesión">⇄</button>
             </div>
@@ -2027,7 +1313,7 @@ export default function Mesa({ partidoId, embebido = false, onPartidoCambio }) {
           <div className="mv-layout-grid">
             <div className="mv-zona mv-zona-local">
               <div className="mv-zona-titulo-fila">
-                <p className="mv-zona-titulo">Roster Local ({rosterLocalCompleto.length}/12)</p>
+                <p className="mv-zona-titulo">Roster Local ({rosterJuego.local.length}/12)</p>
                 <button type="button" className="mv-btn-nomina" onClick={() => setModalConvocados('local')}>
                   🎽 {partido.convocadosLocalIds?.length ? `Convocados (${partido.convocadosLocalIds.length})` : 'Convocados: todos'}
                 </button>
@@ -2075,13 +1361,13 @@ export default function Mesa({ partidoId, embebido = false, onPartidoCambio }) {
                   {PERIODOS_DISPONIBLES.map((p) => <option key={p} value={p}>{etiquetaPeriodo(p)}</option>)}
                 </select>
                 {partido.relojCorriendo ? (
-                  <button className="mv-btn-electrico mv-btn-electrico-grande" onClick={() => emitirAccion('RELOJ_PAUSAR')}>⏸ Pausar</button>
+                  <button className="mv-btn-electrico mv-btn-electrico-grande mv-btn-reloj-play" onClick={() => emitirAccion('RELOJ_PAUSAR')}>⏸ Pausar</button>
                 ) : (
-                  <button className="mv-btn-electrico mv-btn-electrico-grande" onClick={() => emitirAccion('RELOJ_INICIAR')}>▶ Iniciar</button>
+                  <button className="mv-btn-electrico mv-btn-electrico-grande mv-btn-reloj-play" onClick={() => emitirAccion('RELOJ_INICIAR')}>▶ Iniciar</button>
                 )}
 
               <RuedaReloj
-                segundos={Math.floor(relojVivo || 0)}
+                partido={partido}
                 corriendo={partido.relojCorriendo}
                 editando={editandoReloj}
                 minutosEdit={minutosRelojEdit}
@@ -2095,16 +1381,7 @@ export default function Mesa({ partidoId, embebido = false, onPartidoCambio }) {
                 onReiniciar={() => emitirAccion('RELOJ_REINICIAR')}
               />
 
-              {/* Reloj de posesión (FIBA): 24 al cambiar la posesión, 14 tras
-                  falta/patada en campo de ataque. Corre con el reloj de juego. */}
-              <div className="mv-posesion24" aria-label="Reloj de posesión">
-                <span className="mv-posesion24-etq">Posesión</span>
-                <span className={`mv-posesion24-valor ${posesionViva < 5 ? 'alerta' : ''} ${partido.posesionCorriendo ? 'corriendo' : ''}`}>{formatearPosesion(posesionViva)}</span>
-                <button type="button" className="mv-pill" onClick={() => emitirAccion('POSESION_FIJAR', { segundos: 24 })}>24</button>
-                <button type="button" className="mv-pill" onClick={() => emitirAccion('POSESION_FIJAR', { segundos: 14 })}>14</button>
-                <button type="button" className="mv-pill mv-pill-chico" title="Restar un segundo" onClick={() => emitirAccion('POSESION_FIJAR', { segundos: Math.max(0, Math.floor(posesionViva) - 1) })}>−1</button>
-                <button type="button" className="mv-pill mv-pill-chico" title="Sumar un segundo" onClick={() => emitirAccion('POSESION_FIJAR', { segundos: Math.min(24, Math.floor(posesionViva) + 1) })}>+1</button>
-              </div>
+              <Posesion24 partido={partido} onFijar={(segundos) => emitirAccion('POSESION_FIJAR', { segundos })} />
               </div>
 
               {/* Con plantel, tocar cualquier jugador/a ya elige el equipo activo
@@ -2112,7 +1389,7 @@ export default function Mesa({ partidoId, embebido = false, onPartidoCambio }) {
                   sin nada que hacer. Solo hacen falta cuando alguno de los dos
                   equipos juega "rápido" sin plantel: ahí no hay jugador que
                   tocar para activarlo, así que es la única forma de elegirlo. */}
-              {(rosterLocalCompleto.length === 0 || rosterVisitaCompleto.length === 0) && (
+              {(rosterJuego.local.length === 0 || rosterJuego.visita.length === 0) && (
                 <div className="mv-acciones-segmentado">
                   <button className={`mv-acciones-segmento ${equipoActivo === 'local' && panelAccionesAbierto ? 'activo' : ''}`} onClick={() => elegirEquipoActivo('local')}>
                     Acciones Local
@@ -2127,7 +1404,7 @@ export default function Mesa({ partidoId, embebido = false, onPartidoCambio }) {
 
             <div className="mv-zona mv-zona-visita">
               <div className="mv-zona-titulo-fila">
-                <p className="mv-zona-titulo">Roster Visita ({rosterVisitaCompleto.length}/12)</p>
+                <p className="mv-zona-titulo">Roster Visita ({rosterJuego.visita.length}/12)</p>
                 <button type="button" className="mv-btn-nomina" onClick={() => setModalConvocados('visita')}>
                   🎽 {partido.convocadosVisitaIds?.length ? `Convocados (${partido.convocadosVisitaIds.length})` : 'Convocados: todos'}
                 </button>
@@ -2196,7 +1473,10 @@ export default function Mesa({ partidoId, embebido = false, onPartidoCambio }) {
         <ModalCambio
           banca={bancaDelEquipo(accionPendiente.equipo)}
           forzado={accionPendiente.forzado}
-          onCerrar={() => setAccionPendiente(null)}
+          onCerrar={() => {
+            if (accionPendiente.forzado) cambiosOmitidosRef.current.add(accionPendiente.jugadorId);
+            setAccionPendiente(null);
+          }}
           onElegir={(jugadorEntraId) => {
             emitirAccion('SUSTITUCION', { equipo: accionPendiente.equipo, jugadorSaleId: accionPendiente.jugadorId, jugadorEntraId });
             setAccionPendiente(null);
@@ -2226,33 +1506,38 @@ export default function Mesa({ partidoId, embebido = false, onPartidoCambio }) {
           onCerrar={() => setMostrarCamara(false)}
         />
       )}
-      {mostrarResumen && <ModalResumen partido={partido} intertantoActivo={intertantoActivo} onAlternarIntertanto={alternarIntertanto} onCerrar={() => setMostrarResumen(false)} />}
+      {mostrarResumen && <ModalResumen partido={partido} intertantoActivo={intertantoActivo} sinIntertanto={sinIntertanto} onAlternarIntertanto={alternarIntertanto} onCerrar={() => setMostrarResumen(false)} />}
 
       {modalNomina && (
         <ModalRoster onCerrar={() => { setModalNomina(null); setModalElegirEquipo(false); }}>
           <div className="tarjeta mv-copiar-nomina">
             <div className="fila-form" style={{ flexWrap: 'wrap' }}>
-              <button type="button" className="btn-secundario" disabled={copiandoNominaMesa} onClick={() => setModalElegirEquipo(true)}>
-                🔍 Elegir/crear equipo guardado
+              <button type="button" className="btn-primario" onClick={() => setModalElegirEquipo(true)}>
+                📋 Elegir nómina guardada
               </button>
-              {(modalNomina === 'local' ? rosterLocalCompleto : rosterVisitaCompleto).length > 0 && (
-                <button type="button" className="btn-link" onClick={() => vaciarNominaEnMesa(modalNomina)}>
-                  🗑 Vaciar nómina de este partido
+              {rosterJuego[modalNomina].length > 0 && (
+                <button type="button" className="btn-peligro-suave" onClick={() => quitarNominaEnMesa(modalNomina)}>
+                  ✕ Quitar nómina de la mesa
                 </button>
               )}
             </div>
             <p className="texto-tenue" style={{ margin: '6px 0 0', fontSize: 12 }}>
-              Elegir un equipo reemplaza la nómina de abajo por la suya — vaciarla no borra el plantel guardado en "Equipos", solo la saca de este partido.
+              Elegir una nómina la usa tal cual para este partido. Quitarla (o sacar un jugador con ✕) solo la saca de la mesa: los equipos guardados no se tocan.
             </p>
           </div>
           <EquipoRoster
             equipo={modalNomina === 'local' ? partido.equipoLocal : partido.equipoVisita}
-            roster={modalNomina === 'local' ? rosterLocalCompleto : rosterVisitaCompleto}
+            roster={rosterJuego[modalNomina]}
             seleccionable={false}
-            onJugadorAgregado={(j) => (modalNomina === 'local' ? setRosterLocalCompleto : setRosterVisitaCompleto)((r) => [...r, j])}
+            onJugadorAgregado={(j) => agregarJugadorEnMesa(modalNomina, j)}
             permitirEliminar
-            onJugadorEliminado={(id) => eliminarJugadorDeRoster(modalNomina, id)}
+            onEliminarJugador={(j, opciones) => quitarJugadorDeMesa(modalNomina, j, opciones)}
+            mensajeEliminar={(j) => (j.temporal ? `¿Borrar a ${j.nombre || `#${j.dorsal}`}? Era solo para este partido.` : `¿Sacar a ${j.nombre || `#${j.dorsal}`} de este partido? Sigue en el equipo guardado (se puede volver a sumar desde Convocados).`)}
             permitirEditar
+            onEditarJugador={async (j, datos) => {
+              if (!j.temporal && !window.confirm(`${j.nombre || `#${j.dorsal}`} es del equipo guardado "${(modalNomina === 'local' ? partido.equipoLocal : partido.equipoVisita).nombre}": el cambio también queda guardado ahí. ¿Guardar?`)) return j;
+              return (await api.actualizarJugador(j.id, datos)).jugador;
+            }}
             onJugadorEditado={(actualizado) => (modalNomina === 'local' ? setRosterLocalCompleto : setRosterVisitaCompleto)((r) => r.map((x) => (x.id === actualizado.id ? actualizado : x)))}
             partidoId={partido.id}
           />
@@ -2262,9 +1547,9 @@ export default function Mesa({ partidoId, embebido = false, onPartidoCambio }) {
       {modalNomina && modalElegirEquipo && (
         <ModalElegirEquipo
           equipos={equiposGuardados}
-          equipoActualId={modalNomina === 'local' ? partido.equipoLocal.id : partido.equipoVisita.id}
-          onUsar={(id) => {
-            copiarNominaEnMesa(modalNomina, id);
+          excluirIds={[partido.equipoLocal.id, partido.equipoVisita.id]}
+          onUsar={(equipoId) => {
+            elegirNominaEnMesa(modalNomina, equipoId);
             setModalElegirEquipo(false);
           }}
           onCerrar={() => setModalElegirEquipo(false)}
@@ -2272,7 +1557,7 @@ export default function Mesa({ partidoId, embebido = false, onPartidoCambio }) {
       )}
 
       {modalQuinteto && (
-        <ModalRoster onCerrar={() => setModalQuinteto(null)}>
+        <ModalRoster onCerrar={() => { setModalQuinteto(null); setAvisoQuinteto(''); }}>
           <EquipoRoster
             equipo={modalQuinteto === 'local' ? partido.equipoLocal : partido.equipoVisita}
             roster={rosterConStats(modalQuinteto)}
@@ -2280,6 +1565,20 @@ export default function Mesa({ partidoId, embebido = false, onPartidoCambio }) {
             onCambiarQuinteto={(ids) => cambiarQuinteto(modalQuinteto, ids)}
             permitirAgregar={false}
           />
+          <div className="fila-form" style={{ flexWrap: 'wrap', marginTop: 8 }}>
+            <button type="button" className="btn-secundario"
+              disabled={!(modalQuinteto === 'local' ? partido.quintetoLocalIds : partido.quintetoVisitaIds).length}
+              title="Este quinteto entra solo la próxima vez que se elija la nómina de este equipo"
+              onClick={() => { emitirAccion('QUINTETO_INICIAL', { equipo: modalQuinteto, accion: 'guardar' }); setAvisoQuinteto('Guardado como quinteto inicial del equipo'); }}>
+              ⭐ Guardar como quinteto inicial
+            </button>
+            {(modalQuinteto === 'local' ? partido.equipoLocal : partido.equipoVisita).quinteto_inicial_ids?.length > 0 && (
+              <button type="button" className="btn-secundario" onClick={() => { emitirAccion('QUINTETO_INICIAL', { equipo: modalQuinteto, accion: 'cargar' }); setAvisoQuinteto('Quinteto inicial cargado'); }}>
+                ↺ Poner quinteto inicial
+              </button>
+            )}
+          </div>
+          {avisoQuinteto && <p className="texto-tenue" style={{ margin: '6px 0 0', fontSize: 12 }}>✓ {avisoQuinteto}</p>}
         </ModalRoster>
       )}
 

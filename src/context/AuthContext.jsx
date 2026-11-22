@@ -6,18 +6,29 @@ const AuthContext = createContext(null);
 export function AuthProvider({ children }) {
   const [usuario, setUsuario] = useState(null);
   const [cargando, setCargando] = useState(true);
+  const [sinConexion, setSinConexion] = useState(false);
 
   useEffect(() => {
-    const token = getToken();
-    if (!token) {
+    if (!getToken()) {
       setCargando(false);
-      return;
+      return undefined;
     }
-    api
+    // Solo un rechazo real del servidor (401/403) cierra la sesión. Sin
+    // conexión (o el servidor caído) se reintenta: antes recargar la Mesa sin
+    // internet borraba la sesión y dejaba al operador en el login.
+    let reintento;
+    let vivo = true;
+    const verificar = () => api
       .me()
-      .then((datos) => setUsuario(datos.usuario))
-      .catch(() => setToken(null))
-      .finally(() => setCargando(false));
+      .then((datos) => { if (vivo) { setUsuario(datos.usuario); setSinConexion(false); setCargando(false); } })
+      .catch((err) => {
+        if (!vivo) return;
+        if (err.status === 401 || err.status === 403) { setToken(null); setCargando(false); return; }
+        setSinConexion(true);
+        reintento = setTimeout(verificar, 3000);
+      });
+    verificar();
+    return () => { vivo = false; clearTimeout(reintento); };
   }, []);
 
   // Las 4 formas de terminar con una sesión iniciada (login, registro,
@@ -47,7 +58,7 @@ export function AuthProvider({ children }) {
   };
 
   return (
-    <AuthContext.Provider value={{ usuario, cargando, login, registro, loginGoogle, resetearPassword, actualizarPerfil, logout }}>
+    <AuthContext.Provider value={{ usuario, cargando, sinConexion, login, registro, loginGoogle, resetearPassword, actualizarPerfil, logout }}>
       {children}
     </AuthContext.Provider>
   );

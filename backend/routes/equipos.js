@@ -61,7 +61,7 @@ router.get('/', async (req, res) => {
            WHERE d.user_id = e.user_id AND (p.equipo_local_id = e.id OR p.equipo_visita_id = e.id)
          ) AS en_uso
        FROM equipos e
-       LEFT JOIN jugadores j ON j.equipo_id = e.id
+       LEFT JOIN jugadores j ON j.equipo_id = e.id AND j.temporal = false
        WHERE e.user_id = $1
        GROUP BY e.id
        ORDER BY en_uso DESC, e.nombre ASC`,
@@ -198,8 +198,10 @@ router.get('/:id/jugadores', async (req, res) => {
 
   try {
     const resultado = await pool.query(
-      'SELECT * FROM jugadores WHERE equipo_id = $1 AND temporal = false ORDER BY dorsal ASC NULLS LAST, nombre ASC',
-      [equipo.id]
+      // ?partido_id: suma los "solo este partido" de ESE partido (la Mesa los
+      // necesita; sin esto desaparecían al recargar).
+      'SELECT * FROM jugadores WHERE equipo_id = $1 AND (temporal = false OR partido_id = $2) ORDER BY dorsal ASC NULLS LAST, nombre ASC',
+      [equipo.id, /^\d+$/.test(String(req.query.partido_id)) ? Number(req.query.partido_id) : null]
     );
     res.json({ jugadores: resultado.rows.map(conFotoUrl) });
   } catch (error) {
@@ -263,8 +265,7 @@ router.post('/:id/jugadores', async (req, res) => {
 
 // Borra la nómina actual de un equipo, protegiendo a quien ya tenga jugadas
 // registradas en algún partido (eventos_partido) — se reusa desde
-// copiar-nomina (reemplazar por la del origen) y desde vaciar-nomina
-// (dejarla en blanco sin reemplazo). Nunca toca el plantel de OTRO equipo:
+// copiar-nomina (reemplazar por la del origen). Nunca toca el plantel de OTRO equipo:
 // esto es "sacar del partido/equipo actual", no "borrar del club" — un
 // jugador que también juegue en otra categoría/rama (otro equipo_id) ni se
 // entera.
@@ -276,29 +277,6 @@ async function vaciarNominaProtegida(equipoId) {
     [equipoId]
   );
 }
-
-// "Vaciar nómina" (Mesa.jsx, popup "+ Nómina"): saca a todo el plantel de
-// ESTE equipo puntual (protegiendo a quien ya tenga jugadas), sin tocar los
-// datos guardados de ningún otro equipo — así se puede "empezar de nuevo"
-// con la nómina de un partido sin perder el plantel real del club en
-// "Equipos".
-router.post('/:id/vaciar-nomina', async (req, res) => {
-  const equipo = await equipoDelUsuario(req.params.id, req.userId);
-  if (!equipo) return res.status(404).json({ error: 'Equipo no encontrado' });
-
-  try {
-    await vaciarNominaProtegida(equipo.id);
-    await avisarRosterActualizado(req.app.locals.io, equipo.id, req.userId);
-    const nominaFinal = await pool.query(
-      'SELECT * FROM jugadores WHERE equipo_id = $1 AND temporal = false ORDER BY dorsal ASC NULLS LAST, nombre ASC',
-      [equipo.id]
-    );
-    res.json({ jugadores: nominaFinal.rows.map(conFotoUrl) });
-  } catch (error) {
-    console.error('[POST /equipos/:id/vaciar-nomina]', error);
-    res.status(500).json({ error: 'No se pudo vaciar la nómina' });
-  }
-});
 
 // "Elegir nómina de los equipos guardados" (EquipoFicha.jsx): en vez de
 // tipear de nuevo un plantel que ya está cargado en OTRO equipo guardado

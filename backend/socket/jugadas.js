@@ -36,7 +36,11 @@ export function describirJugada(tipo, payload, contexto = {}) {
     case 'FALTA':
       return conSujeto(ETIQUETAS_FALTA[payload.tipoFalta] || 'Falta', jugador, equipoNombre);
     case 'REBOTE':
-      return conSujeto('Rebote', jugador, equipoNombre);
+      return conSujeto({ ofensivo: 'Rebote ofensivo', defensivo: 'Rebote defensivo' }[payload.tipoRebote] || 'Rebote', jugador, equipoNombre);
+    case 'TAPON':
+      return conSujeto('Tapón', jugador, equipoNombre);
+    case 'TIRO_FALLADO':
+      return conSujeto(`${payload.puntos === 3 ? 3 : 2}PT fallado`, jugador, equipoNombre);
     case 'ASISTENCIA':
       return conSujeto('Asistencia', jugador, equipoNombre);
     case 'ROBO':

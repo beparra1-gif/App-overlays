@@ -77,10 +77,9 @@ export const api = {
   crearEquipo: (payload) => solicitud('/equipos', { method: 'POST', body: payload }),
   actualizarEquipo: (id, payload) => solicitud(`/equipos/${id}`, { method: 'PUT', body: payload }),
   eliminarEquipo: (id, opciones) => solicitud(`/equipos/${id}${opciones?.forzar ? '?forzar=true' : ''}`, { method: 'DELETE' }),
-  listarJugadores: (equipoId) => solicitud(`/equipos/${equipoId}/jugadores`),
+  listarJugadores: (equipoId, partidoId) => solicitud(`/equipos/${equipoId}/jugadores${partidoId ? `?partido_id=${partidoId}` : ''}`),
   crearJugador: (equipoId, payload) => solicitud(`/equipos/${equipoId}/jugadores`, { method: 'POST', body: payload }),
   copiarNomina: (equipoId, desdeEquipoId) => solicitud(`/equipos/${equipoId}/copiar-nomina`, { method: 'POST', body: { desde_equipo_id: desdeEquipoId } }),
-  vaciarNomina: (equipoId) => solicitud(`/equipos/${equipoId}/vaciar-nomina`, { method: 'POST' }),
   actualizarJugador: (id, payload) => solicitud(`/jugadores/${id}`, { method: 'PUT', body: payload }),
   eliminarJugador: (id, opciones) => solicitud(`/jugadores/${id}${opciones?.forzar ? '?forzar=true' : ''}`, { method: 'DELETE' }),
   subirFotoJugador: (id, archivo) => {

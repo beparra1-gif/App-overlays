@@ -1,5 +1,4 @@
 import pool from '../db.js';
-import { avisarRosterActualizado } from './rosterBroadcast.js';
 import { urlFotoJugador } from '../utils/token.js';
 
 // Tiempo restante EXACTO (con fracción). Antes se truncaba lo transcurrido
@@ -73,8 +72,13 @@ function totalesEquipo(roster) {
 async function cargarRoster(equipoId, partidoId, minutosPorJugador = new Map(), convocadosIds = [], ajustesFaltas = {}) {
   const resultado = await pool.query(
     `SELECT j.id, j.dorsal, j.nombre, j.tiene_foto, j.foto_token,
-       COALESCE(SUM(CASE WHEN e.tipo = 'PUNTO' THEN e.puntos ELSE 0 END), 0)::int AS pts,
+       COALESCE(SUM(CASE WHEN e.tipo IN ('PUNTO', 'TIRO_LIBRE') THEN e.puntos ELSE 0 END), 0)::int AS pts,
        COALESCE(SUM(CASE WHEN e.tipo = 'REBOTE' THEN 1 ELSE 0 END), 0)::int AS reb,
+       COALESCE(SUM(CASE WHEN e.tipo = 'REBOTE' AND e.metadata->>'tipoRebote' = 'ofensivo' THEN 1 ELSE 0 END), 0)::int AS oreb,
+       COALESCE(SUM(CASE WHEN e.tipo = 'REBOTE' AND e.metadata->>'tipoRebote' = 'defensivo' THEN 1 ELSE 0 END), 0)::int AS dreb,
+       COALESCE(SUM(CASE WHEN e.tipo = 'TAPON' THEN 1 ELSE 0 END), 0)::int AS blk,
+       COALESCE(SUM(CASE WHEN e.tipo = 'TIRO_FALLADO' AND e.puntos = 2 THEN 1 ELSE 0 END), 0)::int AS fg2f,
+       COALESCE(SUM(CASE WHEN e.tipo = 'TIRO_FALLADO' AND e.puntos = 3 THEN 1 ELSE 0 END), 0)::int AS fg3f,
        COALESCE(SUM(CASE WHEN e.tipo = 'ASISTENCIA' THEN 1 ELSE 0 END), 0)::int AS ast,
        COALESCE(SUM(CASE WHEN e.tipo = 'ROBO' THEN 1 ELSE 0 END), 0)::int AS stl,
        COALESCE(SUM(CASE WHEN e.tipo = 'PERDIDA' THEN 1 ELSE 0 END), 0)::int AS "to",
@@ -116,6 +120,12 @@ async function cargarRoster(equipoId, partidoId, minutosPorJugador = new Map(), 
       fta: j.fta,
       fg2m: j.fg2m,
       fg3m: j.fg3m,
+      // Intentos = convertidos + fallados (los fallados se cargan aparte desde la Mesa).
+      fg2a: j.fg2m + j.fg2f,
+      fg3a: j.fg3m + j.fg3f,
+      oreb: j.oreb,
+      dreb: j.dreb,
+      blk: j.blk,
       faltas: Math.max(0, j.faltas + ajuste),
       faltasPersonales,
       faltasTecnicas: j.faltas_tecnicas,
@@ -164,8 +174,8 @@ async function logoFondoPara(logoUrl, userId) {
 export async function construirEstado(partido) {
   const minutosPorJugador = await minutosJugados(partido);
   const [equipoLocal, equipoVisita] = await Promise.all([
-    pool.query('SELECT id, nombre, color, logo_url, codigo FROM equipos WHERE id = $1', [partido.equipo_local_id]),
-    pool.query('SELECT id, nombre, color, logo_url, codigo FROM equipos WHERE id = $1', [partido.equipo_visita_id]),
+    pool.query('SELECT id, nombre, color, logo_url, codigo, quinteto_inicial_ids FROM equipos WHERE id = $1', [partido.equipo_local_id]),
+    pool.query('SELECT id, nombre, color, logo_url, codigo, quinteto_inicial_ids FROM equipos WHERE id = $1', [partido.equipo_visita_id]),
   ]);
 
   const ajustesFaltas = partido.faltas_ajuste || {};
@@ -379,15 +389,22 @@ export async function registrarFalta(partido, { equipo, jugadorId, tipoFalta = '
   });
 }
 
-async function registrarEventoSimple(partido, tipo, { equipo, jugadorId }) {
+async function registrarEventoSimple(partido, tipo, { equipo, jugadorId }, { puntos = null, metadata = null } = {}) {
   await pool.query(
-    'INSERT INTO eventos_partido (partido_id, tipo, jugador_id, equipo, periodo, reloj_segundos_evento) VALUES ($1, $2, $3, $4, $5, $6)',
-    [partido.id, tipo, jugadorId || null, equipo, partido.periodo, relojEvento(partido)]
+    `INSERT INTO eventos_partido (partido_id, tipo, jugador_id, equipo, periodo, reloj_segundos_evento, puntos, metadata)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, COALESCE($8::jsonb, '{}'::jsonb))`,
+    [partido.id, tipo, jugadorId || null, equipo, partido.periodo, relojEvento(partido), puntos, metadata && JSON.stringify(metadata)]
   );
   return partido;
 }
 
-export const registrarRebote = (partido, payload) => registrarEventoSimple(partido, 'REBOTE', payload);
+const TIPOS_REBOTE = ['ofensivo', 'defensivo'];
+export const registrarRebote = (partido, payload) => registrarEventoSimple(partido, 'REBOTE', payload, {
+  metadata: TIPOS_REBOTE.includes(payload.tipoRebote) ? { tipoRebote: payload.tipoRebote } : null,
+});
+export const registrarTapon = (partido, payload) => registrarEventoSimple(partido, 'TAPON', payload);
+// No suma al marcador: solo cuenta como intento para el porcentaje de tiro.
+export const registrarTiroFallado = (partido, payload) => registrarEventoSimple(partido, 'TIRO_FALLADO', payload, { puntos: payload.puntos === 3 ? 3 : 2 });
 export const registrarAsistencia = (partido, payload) => registrarEventoSimple(partido, 'ASISTENCIA', payload);
 export const registrarRobo = (partido, payload) => registrarEventoSimple(partido, 'ROBO', payload);
 export const registrarPerdida = (partido, payload) => registrarEventoSimple(partido, 'PERDIDA', payload);
@@ -408,9 +425,9 @@ export async function registrarSustitucion(partido, { equipo, jugadorSaleId, jug
 }
 
 // ── Deshacer ──
-// Jugadas que el botón "Deshacer" de la Mesa puede revertir (la última de
-// todas, una por vez). Las correcciones manuales y los cambios de reloj no.
-const DESHACIBLES = ['PUNTO', 'TIRO_LIBRE', 'FALTA', 'REBOTE', 'ASISTENCIA', 'ROBO', 'PERDIDA', 'TIMEOUT'];
+// Jugadas que la Mesa puede revertir ("Deshacer" la última, o cualquiera desde
+// "Últimas acciones"). Las correcciones manuales y los cambios de reloj no.
+export const DESHACIBLES = ['PUNTO', 'TIRO_LIBRE', 'FALTA', 'REBOTE', 'ASISTENCIA', 'ROBO', 'PERDIDA', 'TIMEOUT', 'TAPON', 'TIRO_FALLADO'];
 
 async function ultimaJugada(partidoId) {
   const r = await pool.query(
@@ -423,15 +440,15 @@ async function ultimaJugada(partidoId) {
   return e ? { id: e.id, tipo: e.tipo, equipo: e.equipo, puntos: e.puntos, tipoFalta: e.metadata?.tipoFalta || null, jugador: e.jugador_nombre || (e.jugador_dorsal != null ? `#${e.jugador_dorsal}` : null) } : null;
 }
 
-// Revierte la última jugada (borra el evento y descuenta lo que sumó) en
-// UNA sentencia. `eventoId` tiene que ser la última: si mientras tanto se
-// cargó otra, no se deshace nada (se evita borrar la equivocada).
+// Revierte UNA jugada puntual por id (borra el evento y descuenta lo que
+// sumó) en una sentencia. Va por id, no "la última": así se puede deshacer
+// cualquiera de la lista y nunca se borra otra por error.
 export async function deshacerJugada(partido, eventoId) {
   const ev = (await pool.query(
-    'SELECT * FROM eventos_partido WHERE partido_id = $1 AND tipo = ANY($2) ORDER BY id DESC LIMIT 1',
-    [partido.id, DESHACIBLES]
+    'SELECT * FROM eventos_partido WHERE partido_id = $1 AND id = $2 AND tipo = ANY($3)',
+    [partido.id, Number(eventoId) || 0, DESHACIBLES]
   )).rows[0];
-  if (!ev || String(ev.id) !== String(eventoId)) throw new Error('Esa ya no es la última jugada: se cargó otra mientras tanto');
+  if (!ev) throw new Error('Esa jugada ya no existe (¿se deshizo desde otra pantalla?)');
   const m = ev.metadata || {};
   const local = ev.equipo === 'local';
   const sets = [];
@@ -653,7 +670,7 @@ export async function actualizarQuintetos(partido, { quintetoLocalIds, quintetoV
     [quintetoLocalIds, quintetoVisitaIds, partido.id]
   );
 
-  const reloj = relojActual(partido);
+  const reloj = relojEvento(partido); // la columna es entera: con décimas fallaba el cambio de quinteto
   const registrarDiff = async (equipo, anteriores, nuevos) => {
     const salieron = anteriores.filter((id) => !nuevos.includes(id));
     const entraron = nuevos.filter((id) => !anteriores.includes(id));
@@ -800,12 +817,17 @@ export async function archivarPartido(partido) {
 // reloj/período/quintetos a cero), permite pisar equipos y quintetos — lo
 // usa POST /partidos cuando "Juego en vivo" se reabre con un RIVAL
 // distinto al que ya tenía el partido activo del diseño. Sin `cambios`
-// (el botón "↺ Reiniciar Partido" de la Mesa, que nunca cambia de equipos)
-// el comportamiento es EXACTAMENTE el de antes: se relee todo de `partido`.
+// (el botón "↺ Reiniciar Partido" de la Mesa) cada lado queda con un equipo
+// vacío (ver equipoVacio), sin borrar el plantel de ningún equipo guardado.
 export async function reiniciarPartido(partido, cambios = {}, io = null) {
   const cambiaEquipos = cambios.equipoLocalId || cambios.equipoVisitaId;
-  const equipoLocalId = cambios.equipoLocalId ? Number(cambios.equipoLocalId) : partido.equipo_local_id;
-  const equipoVisitaId = cambios.equipoVisitaId ? Number(cambios.equipoVisitaId) : partido.equipo_visita_id;
+  // Sin `cambios` (botón "↺ Reiniciar Partido"): la nómina queda vacía apuntando
+  // cada lado a un equipo vacío — antes se BORRABAN los jugadores del equipo
+  // guardado que estaba jugando, y se perdía su plantel en "Equipos".
+  const equipoLocalId = cambios.equipoLocalId ? Number(cambios.equipoLocalId)
+    : cambiaEquipos ? partido.equipo_local_id : await equipoVacio(partido.user_id, 'local', partido.equipo_visita_id, partido.id);
+  const equipoVisitaId = cambios.equipoVisitaId ? Number(cambios.equipoVisitaId)
+    : cambiaEquipos ? partido.equipo_visita_id : await equipoVacio(partido.user_id, 'visita', equipoLocalId, partido.id);
   if (cambiaEquipos) {
     // Evita que un payload manipulado (viaja por socket, no por el REST ya
     // validado de POST /partidos) le pegue a este partido un equipo de OTRO
@@ -842,28 +864,80 @@ export async function reiniciarPartido(partido, cambios = {}, io = null) {
   );
   await pool.query('DELETE FROM eventos_partido WHERE partido_id = $1', [partido.id]);
 
-  // El botón "↺ Reiniciar Partido" de la Mesa (sin `cambios`, nunca cambia
-  // de equipos) deja los MISMOS equipos pero con la nómina vacía — antes
-  // esto abría un modal a elegir "mantener nómina / equipo existente /
-  // equipo nuevo" por lado; ahora es siempre lo mismo (mismo equipo, nómina
-  // en blanco) y la persona la vuelve a cargar con "+ Nómina" en la Mesa
-  // (copiando de un equipo guardado o a mano). No se borra a quien ya tenga
-  // jugadas de OTRO partido (protección histórica, mismo criterio que
-  // eliminarJugador/copiar-nomina) — recién se borraron arriba las de ESTE
-  // partido, así que el chequeo de acá abajo solo protege partidos previos.
-  // Si vino con `cambios` (POST /partidos reabriendo con un rival distinto),
-  // no se toca nada: son equipos que se están asignando a propósito, con su
-  // propio plantel.
-  if (!cambiaEquipos) {
-    await pool.query(
-      `DELETE FROM jugadores
-       WHERE equipo_id = ANY($1::int[]) AND temporal = false
-         AND NOT EXISTS (SELECT 1 FROM eventos_partido e WHERE e.jugador_id = jugadores.id)`,
-      [[equipoLocalId, equipoVisitaId]]
-    );
-    await avisarRosterActualizado(io, equipoLocalId, partido.user_id);
-    await avisarRosterActualizado(io, equipoVisitaId, partido.user_id);
+  return resultado.rows[0];
+}
+
+// Equipo "Local"/"Visita" en borrador y sin plantel guardado, para dejar un
+// lado de la Mesa sin nómina sin borrar a nadie. Se reusa solo si ningún OTRO
+// partido lo usa: si no, lo que se cargue a mano en uno aparecería en el otro.
+export async function equipoVacio(userId, lado, excluirId, partidoId) {
+  const nombre = lado === 'local' ? 'Local' : 'Visita';
+  const existente = await pool.query(
+    `SELECT e.id FROM equipos e
+     WHERE e.user_id = $1 AND e.nombre = $2 AND e.borrador AND e.id IS DISTINCT FROM $3
+       AND NOT EXISTS (SELECT 1 FROM jugadores j WHERE j.equipo_id = e.id AND j.temporal = false)
+       AND NOT EXISTS (SELECT 1 FROM partidos p WHERE p.id IS DISTINCT FROM $4 AND (p.equipo_local_id = e.id OR p.equipo_visita_id = e.id))
+     ORDER BY e.id LIMIT 1`,
+    [userId, nombre, excluirId, partidoId]
+  );
+  if (existente.rows[0]) return existente.rows[0].id;
+  const nuevo = await pool.query(
+    'INSERT INTO equipos (user_id, nombre, color, borrador) VALUES ($1, $2, $3, true) RETURNING id',
+    [userId, nombre, lado === 'local' ? '#ff3b30' : '#0a84ff']
+  );
+  return nuevo.rows[0].id;
+}
+
+// Mesa → "+ Nómina": el lado pasa a jugar con un equipo guardado (su nómina
+// tal cual, sin copiar) o, con equipoId null, con uno vacío. Nunca borra ni
+// modifica el plantel de ningún equipo guardado.
+export async function elegirEquipoDeLado(partido, { equipo, equipoId }) {
+  const local = equipo === 'local';
+  const otroId = local ? partido.equipo_visita_id : partido.equipo_local_id;
+  let nuevoId;
+  let quinteto = [];
+  if (equipoId) {
+    const propio = await pool.query('SELECT id, quinteto_inicial_ids FROM equipos WHERE id = $1 AND user_id = $2', [equipoId, partido.user_id]);
+    if (!propio.rows[0]) throw new Error('Ese equipo no existe');
+    if (propio.rows[0].id === otroId) throw new Error('Ese equipo ya está jugando del otro lado');
+    nuevoId = propio.rows[0].id;
+    quinteto = await quintetoInicialValido(nuevoId, propio.rows[0].quinteto_inicial_ids);
+  } else {
+    nuevoId = await equipoVacio(partido.user_id, equipo, otroId, partido.id);
   }
+  const lado = local ? 'local' : 'visita';
+  const resultado = await pool.query(
+    `UPDATE partidos SET equipo_${lado}_id = $1, quinteto_${lado}_ids = $3, convocados_${lado}_ids = '{}', actualizado_en = now()
+     WHERE id = $2 RETURNING *`,
+    [nuevoId, partido.id, quinteto]
+  );
+  return resultado.rows[0];
+}
+
+// Solo los del quinteto guardado que siguen en el plantel (alguno pudo borrarse).
+async function quintetoInicialValido(equipoId, ids = []) {
+  if (!ids?.length) return [];
+  const r = await pool.query('SELECT id FROM jugadores WHERE equipo_id = $1 AND temporal = false AND id = ANY($2::int[])', [equipoId, ids]);
+  const vigentes = new Set(r.rows.map((j) => j.id));
+  return ids.filter((id) => vigentes.has(id)).slice(0, 5);
+}
+
+// Mesa → "Editar quinteto": guardar el quinteto en cancha como inicial del
+// equipo, o volver a ponerlo. Solo guarda jugadores del plantel (no los "solo
+// este partido").
+export async function quintetoInicial(partido, { equipo, accion }) {
+  const local = equipo === 'local';
+  const equipoId = local ? partido.equipo_local_id : partido.equipo_visita_id;
+  const lado = local ? 'local' : 'visita';
+  if (accion === 'guardar') {
+    const ids = await quintetoInicialValido(equipoId, local ? partido.quinteto_local_ids : partido.quinteto_visita_ids);
+    await pool.query('UPDATE equipos SET quinteto_inicial_ids = $1 WHERE id = $2 AND user_id = $3', [ids, equipoId, partido.user_id]);
+    return partido;
+  }
+  const guardado = (await pool.query('SELECT quinteto_inicial_ids FROM equipos WHERE id = $1', [equipoId])).rows[0]?.quinteto_inicial_ids;
+  const ids = await quintetoInicialValido(equipoId, guardado);
+  if (!ids.length) throw new Error('Este equipo no tiene quinteto inicial guardado');
+  const resultado = await pool.query(`UPDATE partidos SET quinteto_${lado}_ids = $1, actualizado_en = now() WHERE id = $2 RETURNING *`, [ids, partido.id]);
   return resultado.rows[0];
 }
 

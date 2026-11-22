@@ -276,7 +276,17 @@ router.get('/:id/escenas', async (req, res) => {
   const partido = await partidoDelUsuario(req.params.id, req.userId);
   if (!partido) return res.status(404).json({ error: 'Partido no encontrado' });
   try {
-    const resultado = await pool.query('SELECT * FROM escenas WHERE partido_id = $1 ORDER BY creado_en ASC', [partido.id]);
+    // `capas`: qué capas tiene prendidas el diseño (la Mesa apaga los botones de
+    // las que no van a salir) y los segundos de la presentación — sin bajar el diseño entero.
+    const resultado = await pool.query(
+      `SELECT e.*, jsonb_build_object(
+         'mostrarNomina', d.config->'mostrarNomina', 'mostrarEstadisticas', d.config->'mostrarEstadisticas',
+         'mostrarIntertanto', d.config->'mostrarIntertanto', 'presentacionSegundosJugador', d.config->'presentacionSegundosJugador'
+       ) AS capas
+       FROM escenas e LEFT JOIN disenos_guardados d ON d.id = e.diseno_id
+       WHERE e.partido_id = $1 ORDER BY e.creado_en ASC`,
+      [partido.id]
+    );
     res.json({ escenas: resultado.rows });
   } catch (error) {
     console.error('[GET /partidos/:id/escenas]', error);

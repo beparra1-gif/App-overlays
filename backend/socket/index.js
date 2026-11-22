@@ -14,6 +14,9 @@ import {
   registrarAsistencia,
   registrarRobo,
   registrarPerdida,
+  registrarTapon,
+  registrarTiroFallado,
+  DESHACIBLES,
   registrarSustitucion,
   usarTimeout,
   deshacerJugada,
@@ -27,6 +30,8 @@ import {
   cambiarEstadoPartido,
   actualizarQuintetos,
   actualizarConvocados,
+  elegirEquipoDeLado,
+  quintetoInicial,
   relojActual,
   puntosPorPeriodo,
   reiniciarPartido,
@@ -44,7 +49,7 @@ const ESTADOS_VALIDOS = ['prepartido', 'en_curso', 'finalizado'];
 const TIPOS_FALTA_VALIDOS = ['personal', 'tecnica', 'tecnica_banco', 'antideportiva', 'descalificante'];
 const MODOS_NOMINA_VALIDOS = ['local', 'visita', 'ambos', 'presentacion'];
 const TIPOS_CON_JUGADA = new Set([
-  'PUNTO', 'TIRO_LIBRE', 'FALTA', 'REBOTE', 'ASISTENCIA', 'ROBO', 'PERDIDA', 'SUSTITUCION', 'TIMEOUT',
+  'PUNTO', 'TIRO_LIBRE', 'FALTA', 'REBOTE', 'ASISTENCIA', 'ROBO', 'PERDIDA', 'SUSTITUCION', 'TIMEOUT', 'TAPON', 'TIRO_FALLADO',
   'PERIODO_FIJAR', 'RELOJ_REINICIAR', 'PARTIDO_REINICIAR',
 ]);
 
@@ -475,10 +480,13 @@ export function registrarSocketPartidos(io) {
           case 'REBOTE':
           case 'ASISTENCIA':
           case 'ROBO':
-          case 'PERDIDA': {
+          case 'PERDIDA':
+          case 'TAPON':
+          case 'TIRO_FALLADO': {
             if (!EQUIPOS_VALIDOS.includes(payload.equipo)) throw new Error('Equipo inválido');
-            const registrar = { REBOTE: registrarRebote, ASISTENCIA: registrarAsistencia, ROBO: registrarRobo, PERDIDA: registrarPerdida }[tipo];
-            actualizado = await registrar(partido, { equipo: payload.equipo, jugadorId: payload.jugadorId || null });
+            const registrar = { REBOTE: registrarRebote, ASISTENCIA: registrarAsistencia, ROBO: registrarRobo, PERDIDA: registrarPerdida, TAPON: registrarTapon, TIRO_FALLADO: registrarTiroFallado }[tipo];
+            if (tipo === 'TIRO_FALLADO') payload.puntos = Number(payload.puntos) === 3 ? 3 : 2;
+            actualizado = await registrar(partido, { equipo: payload.equipo, jugadorId: payload.jugadorId || null, tipoRebote: payload.tipoRebote, puntos: payload.puntos });
             break;
           }
           case 'SUSTITUCION': {
@@ -584,6 +592,18 @@ export function registrarSocketPartidos(io) {
             actualizado = await actualizarConvocados(partido, { equipo: payload.equipo, ids });
             break;
           }
+          case 'QUINTETO_INICIAL': {
+            if (!EQUIPOS_VALIDOS.includes(payload.equipo) || !['guardar', 'cargar'].includes(payload.accion)) throw new Error('Pedido inválido');
+            actualizado = await quintetoInicial(partido, { equipo: payload.equipo, accion: payload.accion });
+            break;
+          }
+          case 'NOMINA_ELEGIR': {
+            if (!EQUIPOS_VALIDOS.includes(payload.equipo)) throw new Error('Equipo inválido');
+            const equipoId = payload.equipoId == null ? null : Number(payload.equipoId);
+            if (equipoId !== null && !Number.isInteger(equipoId)) throw new Error('Equipo inválido');
+            actualizado = await elegirEquipoDeLado(partido, { equipo: payload.equipo, equipoId });
+            break;
+          }
           default:
             throw new Error(`Acción desconocida: ${tipo}`);
         }
@@ -599,10 +619,12 @@ export function registrarSocketPartidos(io) {
             jugadorEntra: buscarJugador(estado, jugadorEntraId),
             equipoNombre,
           });
-          if (texto) io.to(roomPartido(publicToken)).emit('jugada', { texto, tipo: tipoAnuncio, equipo: payload.equipo || null, ts: Date.now() });
+          // eventoId: con esto la Mesa puede deshacer esa jugada puntual desde "Últimas acciones".
+          const eventoId = tipo !== 'ASIGNAR_ANOTACION' && DESHACIBLES.includes(tipoAnuncio) ? estado.ultimaJugada?.id ?? null : null;
+          if (texto) io.to(roomPartido(publicToken)).emit('jugada', { texto, tipo: tipoAnuncio, equipo: payload.equipo || null, eventoId, ts: Date.now() });
         }
         // La Mesa saca la jugada deshecha de "Últimas acciones".
-        if (tipo === 'DESHACER') io.to(roomPartido(publicToken)).emit('jugada_deshecha', { ts: Date.now() });
+        if (tipo === 'DESHACER') io.to(roomPartido(publicToken)).emit('jugada_deshecha', { eventoId: Number(payload.eventoId) || null, ts: Date.now() });
       } catch (error) {
         socket.emit('error_marcador', { error: error.message || 'No se pudo aplicar la acción' });
       }

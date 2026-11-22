@@ -176,7 +176,7 @@ export default function PreviaCombinada({
   // El marcador es siempre la referencia de fondo — se dibuja en todos los
   // modos. Nómina y Estadísticas, en la transmisión real, NO quedan nunca
   // permanentes: EscenaPublica.jsx solo las dibuja mientras dura el pulso
-  // disparado a mano desde la Mesa (`cfg.mostrarNomina && nomina`, unos
+  // disparado a mano desde la Mesa (`nominaVisible`, unos
   // pocos segundos) — el resto del partido son invisibles, aunque el
   // diseño las tenga habilitadas. Antes acá se dibujaban SIEMPRE que
   // `config.mostrarNomina/mostrarEstadisticas` estuviera prendido (aunque

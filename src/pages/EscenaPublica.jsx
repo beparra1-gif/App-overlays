@@ -116,7 +116,8 @@ export default function EscenaPublica() {
       // Se apaga en dos pasos (fade de salida, después se saca del DOM).
       else setIntertanto((prev) => (prev ? { ...prev, saliendo: true } : prev));
     });
-    socket.on('jugada', (jugada) => activo && setJugadas((prev) => [jugada, ...prev].slice(0, 5)));
+    // Un tiro fallado es solo estadística de la Mesa: no se anuncia al aire.
+    socket.on('jugada', (jugada) => activo && jugada.tipo !== 'TIRO_FALLADO' && setJugadas((prev) => [jugada, ...prev].slice(0, 5)));
     socket.on('stats_pulso', (payload) => activo && setStats({ ...payload, ts: Date.now() }));
     socket.on('error_marcador', (payload) => activo && setError(payload.error));
 
@@ -240,10 +241,13 @@ export default function EscenaPublica() {
       // Oculto" en la Mesa) — cualquiera de los tres motivos alcanza para
       // tapar el marcador.
       const intertantoVisible = cfg.mostrarIntertanto !== false && intertanto;
+      // Sin diseño personalizado vale lo mismo que el diseño por defecto (prendido).
+      const nominaVisible = cfg.mostrarNomina !== false && nomina;
+      const statsVisible = cfg.mostrarEstadisticas !== false && stats;
       // Diseños que muestran el tiempo muerto en el bloque del equipo: el cartel no tapa el marcador.
       const timeoutEn = alertaMarcador?.texto === 'MINUTO SOLICITADO' && soporteDePlantilla(plantillaId).timeoutAdentro ? alertaMarcador.equipo : null;
       const alertaVisible = alertaMarcador && !timeoutEn;
-      const ocultarMarcadorAhora = Boolean((nomina && nomina.ocultarMarcador) || (stats && stats.ocultarMarcador) || marcadorOculto || alertaVisible || (intertantoVisible && intertanto.ocultarMarcador && !intertanto.saliendo));
+      const ocultarMarcadorAhora = Boolean((nominaVisible && nomina.ocultarMarcador) || (statsVisible && stats.ocultarMarcador) || marcadorOculto || alertaVisible || (intertantoVisible && intertanto.ocultarMarcador && !intertanto.saliendo));
       // Modo "reemplazar el título por el anuncio" (Personalizar diseño →
       // Anuncios → Cómo convive con el título): mientras hay un aviso en
       // pantalla, el título se apaga del todo y el aviso ocupa exactamente
@@ -282,12 +286,12 @@ export default function EscenaPublica() {
               />
             </ErrorBoundary>
           )}
-          {cfg.mostrarNomina && nomina && (
+          {nominaVisible && (
             <ErrorBoundary>
               <VistaNomina key={nomina.ts} partido={datos.partido} modo={nomina.modo} claveAnimacion={nomina.ts} config={cfg} plantillaId={plantillaId} saliendo={nomina.saliendo} jugadorIds={nomina.jugadorIds} equipoPresentacion={nomina.equipo} caja={caja} />
             </ErrorBoundary>
           )}
-          {cfg.mostrarEstadisticas && stats && (
+          {statsVisible && (
             <ErrorBoundary>
               <VistaEstadisticas
                 key={stats.ts}
