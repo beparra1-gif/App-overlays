@@ -37,6 +37,7 @@ export const TIPOS_MESA = [
   { id: 'consola', etiqueta: 'Consola' },
   { id: 'tablet', etiqueta: 'Tablet' },
   { id: 'jugadora', etiqueta: 'Por jugadora' },
+  { id: 'pro', etiqueta: 'Pro (filas)' },
 ];
 
 export const MODOS_TABLET = [

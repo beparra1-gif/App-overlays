@@ -33,6 +33,7 @@ import {
 } from './mesaPiezas';
 import './mesa.css';
 import './mesaTipos.css';
+import MesaPro from './MesaPro';
 
 // `partidoId`/`embebido` existen para poder mostrar la Mesa embebida dentro
 // de "Personalizar diseño → Juego en vivo" (mismo componente, sin navegar a
@@ -65,6 +66,7 @@ export default function Mesa({ partidoId, embebido = false, onPartidoCambio }) {
   const [temaMesa, setTemaMesa] = useState(() => { try { return localStorage.getItem('mesa_tema') || 'original'; } catch { return 'original'; } });
   const elegirTemaMesa = (t) => { setTemaMesa(t); try { localStorage.setItem('mesa_tema', t); } catch { /* opcional */ } };
   const clasica = tipoMesa === 'clasica';
+  const pro = tipoMesa === 'pro';
   // Cajón de gráficos (Tablet y Por jugadora lo pliegan; Consola lo deja fijo al costado).
   const [aireAbierto, setAireAbierto] = useState(false);
   const [mostrarResumen, setMostrarResumen] = useState(false);
@@ -1232,6 +1234,28 @@ export default function Mesa({ partidoId, embebido = false, onPartidoCambio }) {
               del partido completo (faltasLocal/Visita) sigue existiendo
               en el estado por si hace falta en otro lado, pero ya no se
               muestra como el contador de "F" en ningún lugar. */}
+          {pro ? (
+            <MesaPro
+              partido={partido}
+              enCancha={enCanchaDelEquipo}
+              banca={bancaDelEquipo}
+              rosterJuego={rosterJuego}
+              equipoActivo={equipoActivo}
+              jugadorSeleccionadoId={jugadorSeleccionadoId}
+              setEquipoActivo={setEquipoActivo}
+              setJugadorSeleccionadoId={setJugadorSeleccionadoId}
+              emitirAccion={emitirAccion}
+              setAccionPendiente={setAccionPendiente}
+              solicitarTimeout={solicitarTimeout}
+              setModalQuinteto={setModalQuinteto}
+              setModalConvocados={setModalConvocados}
+              abrirNomina={abrirNomina}
+              bocinaActiva={bocinaActiva}
+              jugadas={jugadas}
+              deshacer={deshacerUltima}
+              describirUltima={describirUltima}
+            />
+          ) : (<>
           <div className="mv-scorebar">
             <div className={`mv-equipo-box ${destacarTimeoutLocal ? 'mv-box-destacado' : ''}`} style={{ border: `1px solid ${partido.equipoLocal.color}88`, background: `${partido.equipoLocal.color}14` }}>
               <div className="mv-equipo-fila">
@@ -1440,11 +1464,11 @@ export default function Mesa({ partidoId, embebido = false, onPartidoCambio }) {
               </div>
             </div>
           </div>
-
+          </>)}
 
           {/* Las acciones son siempre ventana emergente: el envoltorio evita la
               regla de "Por jugadora" que la fijaba en la grilla. */}
-          <div style={{ display: 'contents' }}>{bloqueAcciones}</div>
+          <div style={{ display: 'contents' }}>{!pro && bloqueAcciones}</div>
 
         </div>
       )}
