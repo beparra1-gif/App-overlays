@@ -1,0 +1,28 @@
+/* Flecha de posesión: interruptor de dos mitades (todas las mesas). La mitad
+   activa se llena con el color del equipo; la otra queda tenue. */
+.mv-posesion { display: flex; flex-direction: column; align-items: center; gap: 4px; margin-top: 6px; }
+.mv-posesion-titulo { font-size: 10px; font-weight: 800; letter-spacing: .14em; text-transform: uppercase; opacity: .6; }
+.mv-posesion-switch {
+  display: flex; padding: 3px; gap: 3px; border-radius: 999px;
+  background: color-mix(in srgb, currentColor 10%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, currentColor 18%, transparent);
+}
+.mv-posesion-lado {
+  display: inline-flex; align-items: center; gap: 6px; min-height: 40px; min-width: 0; max-width: 140px;
+  padding: 6px 14px; border: 0; border-radius: 999px; cursor: pointer;
+  background: transparent; color: inherit; font: inherit; font-weight: 800; font-size: 13px;
+  opacity: .55; transition: background .2s, color .2s, opacity .2s, box-shadow .2s;
+}
+.mv-posesion-lado:hover { opacity: .85; }
+.mv-posesion-lado:focus-visible { outline: 2px solid var(--pos-color); outline-offset: 2px; }
+.mv-posesion-lado.activo {
+  opacity: 1; background: var(--pos-color); color: var(--pos-texto);
+  box-shadow: 0 4px 14px color-mix(in srgb, var(--pos-color) 45%, transparent);
+}
+.mv-posesion-nombre { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mv-posesion-flecha { font-size: 15px; line-height: 1; color: var(--pos-color); }
+.mv-posesion-lado.activo .mv-posesion-flecha { color: inherit; animation: mv-posesion-pulso 1.6s ease-in-out infinite; }
+.mv-posesion-lado.local.activo .mv-posesion-flecha { --dx: -3px; }
+.mv-posesion-lado.visita.activo .mv-posesion-flecha { --dx: 3px; }
+@keyframes mv-posesion-pulso { 50% { translate: var(--dx) 0; } }
+@media (prefers-reduced-motion: reduce) { .mv-posesion-lado.activo .mv-posesion-flecha { animation: none; } }

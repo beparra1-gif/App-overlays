@@ -227,9 +227,7 @@ export default function MesaPro({
             <Posesion partido={partido} onFijar={(segundos) => emitirAccion('POSESION_FIJAR', { segundos })} />
           </div>
           <div className="mp-herramientas">
-            {ver.posesionLados
-              ? <BotonesPosesion partido={partido} emitirAccion={emitirAccion} />
-              : <button type="button" className="mp-mini mp-flecha" onClick={() => emitirAccion('POSESION_TOGGLE')} title="Cambiar flecha de posesión alterna">◂ L · V ▸ Flecha</button>}
+            <BotonesPosesion partido={partido} emitirAccion={emitirAccion} />
             <button type="button" className={`mp-mini ${cancha2d ? 'activo' : ''}`} onClick={alternarCancha2d} aria-pressed={cancha2d} title="Marcar en la cancha desde dónde fue cada tiro">📍 Cancha 2D {cancha2d ? 'ON' : 'OFF'}</button>
           </div>
           <div className="mp-periodos">

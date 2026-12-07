@@ -5,6 +5,7 @@ import { crearSocket } from '../socket';
 import { useRelojVivo, useRelojPosesion, formatearPosesion, formatearReloj as formatearRelojVivo } from '../marcadores/utils';
 import { etiquetaPeriodo } from '../marcadores/utils';
 import './mesaSimple.css';
+import { BotonesPosesion } from './mesaPiezas';
 
 const PERIODOS_DISPONIBLES = [1, 2, 3, 4, 5, 6, 7];
 
@@ -211,7 +212,7 @@ export default function MesaSimple({ partidoId: partidoIdProp, embebido = false,
             )}
           </div>
           <span className="ms-periodo">{etiquetaPeriodo(partido.periodo)}</span>
-          <button className="ms-pill" onClick={() => emitirAccion('POSESION_TOGGLE')} title="Cambiar posesión">⇄ Posesión</button>
+          <BotonesPosesion partido={partido} emitirAccion={emitirAccion} />
         </div>
 
         <div className="ms-equipo">

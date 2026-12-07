@@ -1454,9 +1454,7 @@ export default function Mesa({ partidoId, embebido = false, onPartidoCambio }) {
                   más grande y pensado para el dedo, no para leer de reojo. */}
               <RelojLectura partido={partido} bocinaActiva={bocinaActiva} />
               <h4 className="mv-periodo-label">{etiquetaPeriodo(partido.periodo)}</h4>
-              {verSecciones.posesionLados
-                ? <BotonesPosesion partido={partido} emitirAccion={emitirAccion} />
-                : <button className="mv-btn-posesion" onClick={() => emitirAccion('POSESION_TOGGLE')} title="Cambiar posesión">⇄</button>}
+              <BotonesPosesion partido={partido} emitirAccion={emitirAccion} />
             </div>
 
             <div className={`mv-equipo-box visita ${destacarTimeoutVisita ? 'mv-box-destacado' : ''}`} style={{ border: `1px solid ${partido.equipoVisita.color}88`, background: `${partido.equipoVisita.color}14` }}>

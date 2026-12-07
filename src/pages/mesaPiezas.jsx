@@ -6,6 +6,7 @@ import { hayNominas, lideresPartido, tablaPorPeriodo, tituloIntertanto } from '.
 import { sonarBocina } from './mesaAyudas';
 import { quintetoIdeal, formatoSigno } from '../marcadores/valoracion';
 import { MapaTiros } from './cancha2dVista';
+import './posesion.css';
 
 // Piezas de la Mesa de control (ventanas, botones, reloj): viven aparte de
 // Mesa.jsx para que la página principal quede solo con el estado y el armado.
@@ -44,30 +45,34 @@ export const SECCIONES_MESA = [
   { id: 'faltasDetalle', etiqueta: 'Detalle de falta (técnica, antideportiva, descalificante)' },
   { id: 'tiempos', etiqueta: 'Tiempo local / tiempo visita' },
   { id: 'estadisticas', etiqueta: 'Estadísticas (rebotes, asistencia, robo, tapón, pérdida, tiros fallados)' },
-  { id: 'posesionLados', etiqueta: 'Flechas de posesión (botón local / botón visita)' },
 ];
-// Las flechas por lado arrancan apagadas (queda el botón ⇄ de siempre).
-export const SECCIONES_POR_DEFECTO = { ...Object.fromEntries(SECCIONES_MESA.map((x) => [x.id, true])), posesionLados: false };
+export const SECCIONES_POR_DEFECTO = Object.fromEntries(SECCIONES_MESA.map((x) => [x.id, true]));
 
 // Flecha de posesión con un botón por equipo: se enciende el que tiene la posesión.
 export function BotonesPosesion({ partido, emitirAccion }) {
   return (
-    <div className="mv-posesion-lados" role="group" aria-label="Flecha de posesión">
-      {['local', 'visita'].map((lado) => {
-        const equipo = lado === 'local' ? partido.equipoLocal : partido.equipoVisita;
-        const activo = partido.posesion === lado;
-        return (
-          <button
-            key={lado} type="button" aria-pressed={activo}
-            className={`mv-posesion-lado ${activo ? 'activo' : ''}`}
-            style={activo ? { background: equipo.color, borderColor: equipo.color, color: contrasteTexto(equipo.color) } : { borderColor: equipo.color }}
-            title={`Posesión ${lado === 'local' ? 'local' : 'visita'}: ${equipo.nombre}`}
-            onClick={() => emitirAccion('POSESION_LADO', { equipo: lado })}
-          >
-            {lado === 'local' ? '◀ Local' : 'Visita ▶'}
-          </button>
-        );
-      })}
+    <div className="mv-posesion" role="group" aria-label="Flecha de posesión">
+      <span className="mv-posesion-titulo">Posesión</span>
+      <div className="mv-posesion-switch">
+        {['local', 'visita'].map((lado) => {
+          const equipo = lado === 'local' ? partido.equipoLocal : partido.equipoVisita;
+          const activo = partido.posesion === lado;
+          const color = equipo.color || (lado === 'local' ? '#0a84ff' : '#ff3b30');
+          return (
+            <button
+              key={lado} type="button" aria-pressed={activo}
+              className={`mv-posesion-lado ${lado} ${activo ? 'activo' : ''}`}
+              style={{ '--pos-color': color, '--pos-texto': contrasteTexto(color) }}
+              title={`Posesión para ${equipo.nombre}`}
+              onClick={() => emitirAccion('POSESION_LADO', { equipo: lado })}
+            >
+              {lado === 'local' && <span className="mv-posesion-flecha" aria-hidden>◀</span>}
+              <span className="mv-posesion-nombre">{equipo.nombre}</span>
+              {lado === 'visita' && <span className="mv-posesion-flecha" aria-hidden>▶</span>}
+            </button>
+          );
+        })}
+      </div>
     </div>
   );
 }
