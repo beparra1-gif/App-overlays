@@ -174,8 +174,8 @@ async function logoFondoPara(logoUrl, userId) {
 export async function construirEstado(partido) {
   const minutosPorJugador = await minutosJugados(partido);
   const [equipoLocal, equipoVisita] = await Promise.all([
-    pool.query('SELECT id, nombre, color, logo_url, codigo, quinteto_inicial_ids FROM equipos WHERE id = $1', [partido.equipo_local_id]),
-    pool.query('SELECT id, nombre, color, logo_url, codigo, quinteto_inicial_ids FROM equipos WHERE id = $1', [partido.equipo_visita_id]),
+    pool.query('SELECT id, nombre, color, logo_url, codigo, quinteto_inicial_ids, borrador, categoria, rama FROM equipos WHERE id = $1', [partido.equipo_local_id]),
+    pool.query('SELECT id, nombre, color, logo_url, codigo, quinteto_inicial_ids, borrador, categoria, rama FROM equipos WHERE id = $1', [partido.equipo_visita_id]),
   ]);
 
   const ajustesFaltas = partido.faltas_ajuste || {};
@@ -191,6 +191,7 @@ export async function construirEstado(partido) {
     puntosPorPeriodo(partido.id),
     ultimaJugada(partido.id),
   ]);
+  const tiros = await tirosConUbicacion(partido.id);
 
   return {
     id: partido.id,
@@ -241,7 +242,32 @@ export async function construirEstado(partido) {
     // cada estado para que cualquier capa lo tenga siempre al día, sin
     // depender de que la Mesa lo pida aparte.
     puntosPorPeriodo: porPeriodo,
+    // Tiros marcados en la Cancha 2D (mapa de tiros del Resumen y del acta).
+    tiros,
+    // Sin las firmas (imágenes): esto viaja también a OBS. Se leen con GET /partidos/:id/acta.
+    // Ya guardado en "Partidos → Guardados" (solo se guarda si el usuario lo pide).
+    guardado: Boolean(partido.archivado_id),
+    acta: partido.acta ? { cerrada: Boolean(partido.acta.cerrada), cerradaEn: partido.acta.cerradaEn || null } : null,
   };
+}
+
+// Ubicación de un tiro en la Cancha 2D: x/y entre 0 y 1 (x a lo ancho, y
+// desde la línea de fondo hasta mitad de cancha). Cualquier otra cosa: sin ubicación.
+export function ubicacionValida(u) {
+  const x = Number(u?.x);
+  const y = Number(u?.y);
+  if (!Number.isFinite(x) || !Number.isFinite(y) || x < 0 || x > 1 || y < 0 || y > 1) return null;
+  return { x: Math.round(x * 1000) / 1000, y: Math.round(y * 1000) / 1000 };
+}
+
+async function tirosConUbicacion(partidoId) {
+  const r = await pool.query(
+    `SELECT id, tipo, equipo, jugador_id, puntos, periodo, metadata->'ubicacion' AS ubicacion
+     FROM eventos_partido WHERE partido_id = $1 AND tipo IN ('PUNTO', 'TIRO_FALLADO') AND metadata ? 'ubicacion'
+     ORDER BY id`,
+    [partidoId]
+  );
+  return r.rows.map((t) => ({ id: t.id, equipo: t.equipo, jugadorId: t.jugador_id, puntos: t.puntos, periodo: t.periodo, convertido: t.tipo === 'PUNTO', x: t.ubicacion.x, y: t.ubicacion.y }));
 }
 
 // A diferencia de registrarPunto (que suma), esto FIJA el marcador a un
@@ -342,11 +368,11 @@ async function sumarYRegistrar(partidoId, setSql, setParams, evento) {
   return resultado.rows[0];
 }
 
-export async function registrarPunto(partido, { equipo, jugadorId, puntos }, { sumarMarcador = true } = {}) {
+export async function registrarPunto(partido, { equipo, jugadorId, puntos, ubicacion = null }, { sumarMarcador = true } = {}) {
   const campo = equipo === 'local' ? 'pts_local' : 'pts_visita';
   return sumarYRegistrar(partido.id, `${campo} = ${campo} + $1`, [sumarMarcador ? puntos : 0], {
     partido_id: partido.id, tipo: 'PUNTO', jugador_id: jugadorId || null, equipo, puntos, periodo: partido.periodo, reloj_segundos_evento: relojEvento(partido),
-    metadata: JSON.stringify({ sumado: sumarMarcador }),
+    metadata: JSON.stringify({ sumado: sumarMarcador, ...(ubicacion ? { ubicacion } : {}) }),
   });
 }
 
@@ -404,7 +430,10 @@ export const registrarRebote = (partido, payload) => registrarEventoSimple(parti
 });
 export const registrarTapon = (partido, payload) => registrarEventoSimple(partido, 'TAPON', payload);
 // No suma al marcador: solo cuenta como intento para el porcentaje de tiro.
-export const registrarTiroFallado = (partido, payload) => registrarEventoSimple(partido, 'TIRO_FALLADO', payload, { puntos: payload.puntos === 3 ? 3 : 2 });
+export const registrarTiroFallado = (partido, payload) => registrarEventoSimple(partido, 'TIRO_FALLADO', payload, {
+  puntos: payload.puntos === 3 ? 3 : 2,
+  metadata: payload.ubicacion ? { ubicacion: payload.ubicacion } : null,
+});
 export const registrarAsistencia = (partido, payload) => registrarEventoSimple(partido, 'ASISTENCIA', payload);
 export const registrarRobo = (partido, payload) => registrarEventoSimple(partido, 'ROBO', payload);
 export const registrarPerdida = (partido, payload) => registrarEventoSimple(partido, 'PERDIDA', payload);
@@ -794,12 +823,7 @@ export async function archivarPartido(partido) {
   const categoriaDe = (equipoId) => categorias.rows.find((e) => e.id === equipoId) || {};
   const catLocal = categoriaDe(partido.equipo_local_id);
   const catVisita = categoriaDe(partido.equipo_visita_id);
-  const resultado = await pool.query(
-    `INSERT INTO partidos_archivados
-       (user_id, partido_id, equipo_local_nombre, equipo_visita_nombre, equipo_local_color, equipo_visita_color, equipo_local_logo_url, equipo_visita_logo_url, pts_local, pts_visita, resumen,
-        equipo_local_categoria, equipo_local_rama, equipo_visita_categoria, equipo_visita_rama)
-     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11::jsonb, $12, $13, $14, $15) RETURNING *`,
-    [
+  const valores = [
       partido.user_id, partido.id,
       estado.equipoLocal.nombre, estado.equipoVisita.nombre,
       estado.equipoLocal.color, estado.equipoVisita.color,
@@ -808,8 +832,26 @@ export async function archivarPartido(partido) {
       JSON.stringify(resumen),
       catLocal.categoria || null, catLocal.rama || null,
       catVisita.categoria || null, catVisita.rama || null,
-    ]
+    ];
+  // Guardarlo de nuevo (p. ej. después de corregir algo) pisa la misma foto en vez de duplicarla.
+  if (partido.archivado_id) {
+    const pisado = await pool.query(
+      `UPDATE partidos_archivados SET equipo_local_nombre = $3, equipo_visita_nombre = $4, equipo_local_color = $5, equipo_visita_color = $6,
+         equipo_local_logo_url = $7, equipo_visita_logo_url = $8, pts_local = $9, pts_visita = $10, resumen = $11::jsonb,
+         equipo_local_categoria = $12, equipo_local_rama = $13, equipo_visita_categoria = $14, equipo_visita_rama = $15
+       WHERE id = $16 AND user_id = $1 AND partido_id = $2 RETURNING *`,
+      [...valores, partido.archivado_id]
+    );
+    if (pisado.rows[0]) return pisado.rows[0];
+  }
+  const resultado = await pool.query(
+    `INSERT INTO partidos_archivados
+       (user_id, partido_id, equipo_local_nombre, equipo_visita_nombre, equipo_local_color, equipo_visita_color, equipo_local_logo_url, equipo_visita_logo_url, pts_local, pts_visita, resumen,
+        equipo_local_categoria, equipo_local_rama, equipo_visita_categoria, equipo_visita_rama)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11::jsonb, $12, $13, $14, $15) RETURNING *`,
+    valores
   );
+  await pool.query('UPDATE partidos SET archivado_id = $1 WHERE id = $2', [resultado.rows[0].id, partido.id]);
   return resultado.rows[0];
 }
 
@@ -836,7 +878,7 @@ export async function reiniciarPartido(partido, cambios = {}, io = null) {
     const propios = await pool.query('SELECT id FROM equipos WHERE id = ANY($1::int[]) AND user_id = $2', [[equipoLocalId, equipoVisitaId], partido.user_id]);
     if (propios.rows.length !== 2) throw new Error('Alguno de los equipos no existe');
   }
-  await archivarPartido(partido);
+  // Ya no se archiva solo: el partido se guarda únicamente si el usuario lo pidió (Mesa → Finalizar/Reiniciar).
   const minutosPeriodo = Number(cambios.minutosPeriodo) || Number(partido.minutos_periodo) || 10;
   const minutosProrroga = Number(cambios.minutosProrroga) || Number(partido.minutos_prorroga) || 5;
   const quintetoLocalIds = cambios.quintetoLocalIds || [];
@@ -857,12 +899,15 @@ export async function reiniciarPartido(partido, cambios = {}, io = null) {
        timeouts_local = 2, timeouts_visita = 2, posesion = NULL,
        posesion_segundos = 24, posesion_corriendo = false, posesion_referencia_en = NULL,
        convocados_local_ids = '{}', convocados_visita_ids = '{}',
-       faltas_ajuste = '{}'::jsonb,
+       faltas_ajuste = '{}'::jsonb, acta = NULL, archivado_id = NULL,
        actualizado_en = now()
      WHERE id = $8 RETURNING *`,
     [equipoLocalId, equipoVisitaId, quintetoLocalIds, quintetoVisitaIds, minutosPeriodo, minutosProrroga, relojInicial, partido.id]
   );
   await pool.query('DELETE FROM eventos_partido WHERE partido_id = $1', [partido.id]);
+  // Los "solo este partido" eran del juego anterior: si no, reaparecen en la nómina rápida reusada.
+  await pool.query('DELETE FROM jugadores WHERE partido_id = $1 AND temporal', [partido.id]);
+  for (const viejo of [partido.equipo_local_id, partido.equipo_visita_id]) await borrarBorradorSuelto(viejo);
 
   return resultado.rows[0];
 }
@@ -911,7 +956,19 @@ export async function elegirEquipoDeLado(partido, { equipo, equipoId }) {
      WHERE id = $2 RETURNING *`,
     [nuevoId, partido.id, quinteto]
   );
+  await borrarBorradorSuelto(local ? partido.equipo_local_id : partido.equipo_visita_id);
   return resultado.rows[0];
+}
+
+// Una nómina rápida (borrador, nunca guardada) que ya no usa ningún partido se borra, para
+// no juntar equipos fantasma. Se respeta si alguno de sus jugadores tiene jugadas anotadas.
+export async function borrarBorradorSuelto(equipoId) {
+  await pool.query(
+    `DELETE FROM equipos e WHERE e.id = $1 AND e.borrador
+       AND NOT EXISTS (SELECT 1 FROM partidos p WHERE p.equipo_local_id = e.id OR p.equipo_visita_id = e.id)
+       AND NOT EXISTS (SELECT 1 FROM jugadores j JOIN eventos_partido ev ON ev.jugador_id = j.id WHERE j.equipo_id = e.id)`,
+    [equipoId]
+  );
 }
 
 // Solo los del quinteto guardado que siguen en el plantel (alguno pudo borrarse).
@@ -973,6 +1030,46 @@ export async function asignarAnotacion(partido, { eventoId, jugadorId }) {
     [e.id, esLibre ? 'TIRO_LIBRE' : 'PUNTO', jugadorId, JSON.stringify(esLibre ? { convertidos: 1, intentos: 1, origen: 'camara' } : { origen: 'camara' })]
   );
   return { equipo: e.equipo, puntos: e.puntos, esLibre };
+}
+
+// Acta oficial: firmas (nombre + imagen PNG en data URL) e informe arbitral.
+// El árbitro es obligatorio; capitanes y planillero, opcionales.
+export const FIRMANTES_ACTA = ['arbitro', 'capitanLocal', 'capitanVisita', 'planillero'];
+const MAX_FIRMA = 150000;
+export function validarActa({ firmas = {}, observaciones = '' } = {}) {
+  const limpias = {};
+  for (const clave of FIRMANTES_ACTA) {
+    const f = firmas[clave];
+    if (!f) continue;
+    const nombre = String(f.nombre || '').trim().slice(0, 80);
+    const firma = typeof f.firma === 'string' && f.firma.startsWith('data:image/png;base64,') && f.firma.length <= MAX_FIRMA ? f.firma : null;
+    if (nombre || firma) limpias[clave] = { nombre, firma };
+  }
+  if (!limpias.arbitro?.nombre || !limpias.arbitro?.firma) throw new Error('Falta el nombre y la firma del árbitro');
+  return { firmas: limpias, observaciones: String(observaciones || '').slice(0, 2000) };
+}
+
+export async function cerrarActa(partido, datos) {
+  const { firmas, observaciones } = validarActa(datos);
+  const acta = { cerrada: true, cerradaEn: new Date().toISOString(), firmas, observaciones };
+  const r = await pool.query('UPDATE partidos SET acta = $1::jsonb, actualizado_en = now() WHERE id = $2 RETURNING *', [JSON.stringify(acta), partido.id]);
+  await pool.query(
+    'INSERT INTO eventos_partido (partido_id, tipo, detalle, periodo, reloj_segundos_evento) VALUES ($1, $2, $3, $4, $5)',
+    [partido.id, 'ACTA_CIERRE', `Acta cerrada y firmada por ${firmas.arbitro.nombre}`, partido.periodo, relojEvento(partido)]
+  );
+  return r.rows[0];
+}
+
+// Reabre la planilla para corregir: las firmas se descartan (firmaron otra
+// versión) y el desbloqueo queda registrado.
+export async function desbloquearActa(partido) {
+  if (!partido.acta?.cerrada) return partido;
+  const r = await pool.query('UPDATE partidos SET acta = NULL, actualizado_en = now() WHERE id = $1 RETURNING *', [partido.id]);
+  await pool.query(
+    'INSERT INTO eventos_partido (partido_id, tipo, detalle, periodo, reloj_segundos_evento) VALUES ($1, $2, $3, $4, $5)',
+    [partido.id, 'ACTA_DESBLOQUEO', `Planilla desbloqueada (acta firmada el ${partido.acta.cerradaEn})`, partido.periodo, relojEvento(partido)]
+  );
+  return r.rows[0];
 }
 
 export async function cambiarEstadoPartido(partido, estado) {

@@ -2,6 +2,7 @@ import { estiloTema, estiloTemaCapa, familiaEfectiva, fuenteEfectiva, formatearR
 import { urlFotoJugador } from '../../api/client';
 import LogoEquipo from '../LogoEquipo';
 import { comparativaEquipos, lideresPartido, tablaPorPeriodo, tituloIntertanto } from '../intertanto';
+import { quintetoIdeal } from '../valoracion';
 import '../intertanto.css';
 
 const CATEGORIAS_POR_DEFECTO = ['pts', 'reb', 'ast'];
@@ -63,14 +64,10 @@ function BarraComparativa({ fila, colorLocal, colorVisita }) {
 // los colores/tipografía del diseño (capa propia "intertanto", con
 // respaldo en los de Estadísticas y del marcador).
 // La jugadora más valiosa: más puntos; a igualdad, más rebotes + asistencias.
+// La de mayor valoración (mismo criterio que el quinteto ideal de la Mesa).
 function elegirMvp(partido) {
-  const todos = [
-    ...partido.equipoLocal.roster.map((j) => ({ ...j, equipo: partido.equipoLocal })),
-    ...partido.equipoVisita.roster.map((j) => ({ ...j, equipo: partido.equipoVisita })),
-  ];
-  const valor = (j) => (j.pts || 0) * 1000 + (j.reb || 0) + (j.ast || 0);
-  const mejor = todos.reduce((a, b) => (!a || valor(b) > valor(a) ? b : a), null);
-  return mejor && (mejor.pts || mejor.reb || mejor.ast) ? mejor : null;
+  const mejor = quintetoIdeal(partido, 1)[0];
+  return mejor ? { ...mejor, equipo: mejor.equipo === 'visita' ? partido.equipoVisita : partido.equipoLocal } : null;
 }
 
 function TarjetaMvp({ jugador, grande = false }) {
@@ -84,7 +81,7 @@ function TarjetaMvp({ jugador, grande = false }) {
         <span>{jugador.dorsal != null ? `#${jugador.dorsal} · ` : ''}{jugador.equipo.nombre}</span>
       </div>
       <div className="it-mvp-numeros">
-        {[['pts', 'PTS'], ['reb', 'REB'], ['ast', 'AST']].map(([k, et]) => <span key={k}><b>{jugador[k] || 0}</b>{et}</span>)}
+        {[['pts', 'PTS'], ['reb', 'REB'], ['ast', 'AST'], ['val', 'VAL']].map(([k, et]) => <span key={k}><b>{jugador[k] || 0}</b>{et}</span>)}
       </div>
     </section>
   );

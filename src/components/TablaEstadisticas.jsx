@@ -1,4 +1,5 @@
 import { formatearReloj } from '../marcadores/utils';
+import { valoracion, valoracionPorMinuto, tiroReal, formatoSigno } from '../marcadores/valoracion';
 
 // Tabla de estadísticas completas por jugador de un equipo — mismo formato
 // que arma el backend (construirEstado: equipo.roster), tanto para un partido
@@ -24,6 +25,9 @@ export const COLUMNAS_ESTADISTICAS = [
   ['PÉR', (j) => j.to],
   ['FAL', (j) => j.faltas],
   ['MIN', (j) => formatearReloj(j.segundosJugados)],
+  ['VAL', (j) => formatoSigno(valoracion(j))],
+  ['VAL/M', (j) => { const v = valoracionPorMinuto(j); return v == null ? '–' : v.toFixed(2); }],
+  ['TS%', (j) => { const v = tiroReal(j); return v == null ? '–' : `${Math.round(v)}%`; }],
 ];
 
 function TablaEquipo({ equipo }) {
@@ -78,26 +82,32 @@ export function descargarCsv(partido) {
   setTimeout(() => URL.revokeObjectURL(a.href), 1000);
 }
 
-// PDF: abre una hoja limpia lista para "Guardar como PDF" desde el diálogo de impresión.
-export function imprimirResumen(partido) {
-  const esc = (v) => String(v ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
-  const tabla = (equipo) => `<h2>${esc(equipo.nombre)}</h2><table><thead><tr>${COLUMNAS_ESTADISTICAS.map(([t]) => `<th>${esc(t)}</th>`).join('')}</tr></thead><tbody>${
-    equipo.roster.map((j) => `<tr>${COLUMNAS_ESTADISTICAS.map(([, valor]) => `<td>${esc(valor(j))}</td>`).join('')}</tr>`).join('')}</tbody></table>`;
-  // Marco oculto en vez de ventana nueva: los navegadores bloquean ventanas emergentes.
+export const esc = (v) => String(v ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+export const tablaHtml = (equipo) => `<h2>${esc(equipo.nombre)}</h2><table><thead><tr>${COLUMNAS_ESTADISTICAS.map(([t]) => `<th>${esc(t)}</th>`).join('')}</tr></thead><tbody>${
+  equipo.roster.map((j) => `<tr>${COLUMNAS_ESTADISTICAS.map(([, valor]) => `<td>${esc(valor(j))}</td>`).join('')}</tr>`).join('')}</tbody></table>`;
+const CSS_IMPRESION = `body{font:13px system-ui,sans-serif;margin:24px;color:#111}h1{font-size:20px;margin:0 0 4px}h2{font-size:15px;margin:18px 0 6px}
+  table{border-collapse:collapse;width:100%}th,td{border:1px solid #ccc;padding:4px 6px;text-align:center}td:nth-child(2),th:nth-child(2){text-align:left}th{background:#f2f2f2}`;
+
+// Imprime un HTML en una hoja limpia, lista para "Guardar como PDF".
+// Marco oculto en vez de ventana nueva: los navegadores bloquean ventanas emergentes.
+export function imprimirHtml(titulo, cuerpo, cssExtra = '') {
   const marco = document.createElement('iframe');
   marco.setAttribute('aria-hidden', 'true');
   marco.style.cssText = 'position:fixed;right:0;bottom:0;width:0;height:0;border:0';
   document.body.appendChild(marco);
   const doc = marco.contentDocument;
   doc.open();
-  doc.write(`<!doctype html><html><head><meta charset="utf-8"><title>${esc(nombreArchivo(partido))}</title><style>
-    body{font:13px system-ui,sans-serif;margin:24px;color:#111}h1{font-size:20px;margin:0 0 4px}h2{font-size:15px;margin:18px 0 6px}
-    table{border-collapse:collapse;width:100%}th,td{border:1px solid #ccc;padding:4px 6px;text-align:center}td:nth-child(2),th:nth-child(2){text-align:left}th{background:#f2f2f2}
-  </style></head><body><h1>${esc(partido.equipoLocal.nombre)} ${partido.ptsLocal} - ${partido.ptsVisita} ${esc(partido.equipoVisita.nombre)}</h1>
-  ${tabla(partido.equipoLocal)}${tabla(partido.equipoVisita)}</body></html>`);
+  doc.write(`<!doctype html><html><head><meta charset="utf-8"><title>${esc(titulo)}</title><style>${CSS_IMPRESION}${cssExtra}</style></head><body>${cuerpo}</body></html>`);
   doc.close();
   marco.contentWindow.focus();
   marco.contentWindow.print();
   setTimeout(() => marco.remove(), 60000);
   return true;
+}
+
+export const tituloPartido = (partido) => nombreArchivo(partido);
+
+export function imprimirResumen(partido) {
+  return imprimirHtml(nombreArchivo(partido), `<h1>${esc(partido.equipoLocal.nombre)} ${partido.ptsLocal} - ${partido.ptsVisita} ${esc(partido.equipoVisita.nombre)}</h1>
+  ${tablaHtml(partido.equipoLocal)}${tablaHtml(partido.equipoVisita)}`);
 }

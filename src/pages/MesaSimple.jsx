@@ -102,13 +102,28 @@ export default function MesaSimple({ partidoId: partidoIdProp, embebido = false,
   };
   const cancelarEdicionReloj = () => setEditandoReloj(false);
 
-  const reiniciarPartido = () => {
+  // Un partido se guarda en "Partidos → Guardados" solo si el usuario lo pide.
+  const guardarPartido = async () => {
+    try {
+      await api.guardarPartido(partido.id);
+      return true;
+    } catch (err) {
+      setError(err.message);
+      return false;
+    }
+  };
+  const tieneJugadas = () => Boolean(partido?.ultimaJugada || partido?.ptsLocal || partido?.ptsVisita);
+  const reiniciarPartido = async () => {
     if (!window.confirm('¿Reiniciar el partido? Vuelve el marcador, faltas, reloj y estadísticas a cero. El enlace de transmisión no cambia.')) return;
+    if (tieneJugadas() && !partido.guardado
+      && window.confirm('Este partido no está guardado. ¿Guardarlo en "Partidos" antes de reiniciar?\n\nAceptar = guardar y reiniciar · Cancelar = reiniciar sin guardar')
+      && !(await guardarPartido())) return;
     emitirAccion('PARTIDO_REINICIAR');
   };
   const finalizarPartido = () => {
     if (!window.confirm('¿Finalizar el partido? Podés reiniciarlo después si hace falta jugar otro con el mismo enlace.')) return;
     emitirAccion('ESTADO_PARTIDO', { estado: 'finalizado' });
+    if (tieneJugadas() && !partido.guardado && window.confirm('¿Guardar este partido en "Partidos"? Si no, sus estadísticas se pierden al reiniciar la mesa.')) guardarPartido();
   };
 
   if (!partido) return error ? <p className="mensaje-error">{error}</p> : <p className="texto-tenue">Cargando…</p>;
@@ -117,6 +132,10 @@ export default function MesaSimple({ partidoId: partidoIdProp, embebido = false,
     return (
       <div className="pagina-centrada">
         <p>Este partido ya finalizó. Marcador final: {partido.ptsLocal} - {partido.ptsVisita}</p>
+        {error && <p className="mensaje-error">{error}</p>}
+        {partido.guardado
+          ? <p className="texto-tenue">✓ Guardado en Partidos</p>
+          : tieneJugadas() && <button className="btn-primario" onClick={guardarPartido}>💾 Guardar partido</button>}
         <button className="btn-secundario" onClick={reiniciarPartido}>🔄 Reiniciar partido (mismo enlace)</button>
       </div>
     );

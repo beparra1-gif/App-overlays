@@ -10,7 +10,6 @@ import { CATALOGO_ICONOS, IconoSvg } from '../marcadores/iconosLibres';
 import { CATALOGO_FORMAS, clipPathDeForma } from '../marcadores/ElementosLibres';
 import CamisetaSvg, { ESTILOS_CAMISETA } from '../marcadores/vistas/CamisetaSvg';
 import PreviaCombinada from '../marcadores/PreviaCombinada';
-import EquipoFicha from '../components/EquipoFicha';
 import SelectorLogo from '../components/SelectorLogo';
 import Mesa from './Mesa';
 import MesaSimple from './MesaSimple';
@@ -360,7 +359,6 @@ function SelectorDuracion({ etiqueta, valor, porDefecto, onChange }) {
 }
 
 const PESTANAS_PERSONALIZACION = [
-  { id: 'equipos', etiqueta: 'Equipos', icono: '👕' },
   { id: 'marcador', etiqueta: 'Marcador', icono: '🏀' },
   { id: 'nomina', etiqueta: 'Nómina', icono: '👥' },
   { id: 'estadisticas', etiqueta: 'Estadísticas', icono: '📊' },
@@ -738,10 +736,9 @@ function FormularioDiseno({ inicial, onGuardar, onCancelar }) {
   const [configRaw, setConfigRaw] = useState({ ...CONFIG_INICIAL, ...(inicial?.config || {}) });
   const [error, setError] = useState('');
   const [logos, setLogos] = useState([]);
-  const [equipos, setEquipos] = useState([]);
   const [posiciones, setPosiciones] = useState([]);
   const [nombrePreset, setNombrePreset] = useState('');
-  const [seccionAbierta, setSeccionAbierta] = useState('equipos');
+  const [seccionAbierta, setSeccionAbierta] = useState('marcador');
   // La vista previa sigue a la pestaña abierta (ver PREVIA_MODO_POR_SECCION)
   // — este interruptor es la salida manual para ver las 4 capas juntas como
   // se van a ver de verdad en la transmisión, sin cambiar de pestaña.
@@ -790,12 +787,6 @@ function FormularioDiseno({ inicial, onGuardar, onCancelar }) {
   // ficha de "Equipos" no vuelve a mostrar "Local"/"Visita" en blanco.
   const [equipoLocalActivo, setEquipoLocalActivo] = useState(null);
   const [equipoVisitaActivo, setEquipoVisitaActivo] = useState(null);
-  const [cargandoEquiposActivos, setCargandoEquiposActivos] = useState(Boolean(inicial?.partido_activo_id));
-  // Lo que se está tipeando/eligiendo AHORA en la ficha de cada equipo
-  // (nombre/color/logo) — alimenta la vista previa combinada en vivo, con
-  // los datos reales en vez de un selector de "equipo de muestra" aparte.
-  const [equipoLocalVivo, setEquipoLocalVivo] = useState(null);
-  const [equipoVisitaVivo, setEquipoVisitaVivo] = useState(null);
   // Elementos libres elegidos para editar en el panel "Creador" — solo
   // estado de UI (qué inspector mostrar, no se guarda en el diseño). Es un
   // array (no un solo id) para poder seleccionar varios a la vez (shift+
@@ -855,30 +846,22 @@ function FormularioDiseno({ inicial, onGuardar, onCancelar }) {
   // lo usa en vez de datos de muestra, para ver el diseño con el marcador
   // real mientras se lo sigue ajustando.
   const [partidoEnVivo, setPartidoEnVivo] = useState(null);
-  const equipoLocalRef = useRef(null);
-  const equipoVisitaRef = useRef(null);
-  // "Empezar partido nuevo" ya no resetea directo con los mismos equipos de
-  // siempre — manda a la pestaña Equipos (donde ya se puede elegir un
-  // equipo guardado, cargar uno nuevo con logo y nómina, o dejar los que
-  // ya están) y muestra este aviso con el botón real de confirmación, para
-  // dejar bien claro qué hay que hacer antes de arrancar.
-  const [preparandoPartidoNuevo, setPreparandoPartidoNuevo] = useState(false);
-
+  // Equipos para la vista previa: los del partido en vivo (se eligen en la Mesa de control).
+  const equipoLocalVivo = partidoEnVivo?.equipoLocal || equipoLocalActivo;
+  const equipoVisitaVivo = partidoEnVivo?.equipoVisita || equipoVisitaActivo;
   useEffect(() => { api.listarLogos().then((d) => setLogos(d.logos)).catch(() => {}); }, []);
-  useEffect(() => { api.listarEquipos().then((d) => setEquipos(d.equipos)).catch(() => {}); }, []);
   useEffect(() => { api.listarPosiciones().then((d) => setPosiciones(d.posiciones)).catch(() => {}); }, []);
 
   useEffect(() => {
     let activo = true;
-    if (!inicial?.partido_activo_id) { setCargandoEquiposActivos(false); return undefined; }
+    if (!inicial?.partido_activo_id) return undefined;
     api.obtenerPartido(inicial.partido_activo_id)
       .then((d) => {
         if (!activo) return;
         setEquipoLocalActivo(d.partido.equipoLocal);
         setEquipoVisitaActivo(d.partido.equipoVisita);
       })
-      .catch(() => {})
-      .finally(() => { if (activo) setCargandoEquiposActivos(false); });
+      .catch(() => {});
     return () => { activo = false; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -1432,44 +1415,16 @@ function FormularioDiseno({ inicial, onGuardar, onCancelar }) {
     setConfig(CONFIG_INICIAL);
   };
 
-  // Arma (o reusa) los equipos escritos en la pestaña "Equipos" y crea el
-  // partido — se dispara solo apenas hace falta (ver el useEffect de abajo),
-  // nunca hay que pedirlo a mano ni "confirmar". El diseño ya se autoguarda
-  // por su cuenta, pero por las dudas se espera cualquier guardado pendiente
-  // antes de crear el partido, para tener siempre un id real que referenciar.
+  // Crea (o retoma) el partido de este diseño — se dispara solo apenas hace falta (ver el
+  // useEffect de abajo). Los equipos, nóminas y colores se eligen en la Mesa de control: el
+  // partido nace con dos nóminas rápidas vacías. Se espera el guardado pendiente del diseño
+  // para tener siempre un id real que referenciar.
   const prepararPartido = async () => {
     setErrorPartido('');
     setPreparandoPartido(true);
     try {
-      // Si había un nombre/color/logo recién tipeado todavía esperando el
-      // guardado en segundo plano (hasta 500ms de margen), acá se fuerza a
-      // guardarlo YA — así Mesa y el marcador real nunca arrancan mirando
-      // un equipo con datos viejos por una carrera contra ese guardado.
-      const [disenoGuardado] = await Promise.all([
-        guardarAhora(),
-        equipoLocalRef.current?.guardarAhora(),
-        equipoVisitaRef.current?.guardarAhora(),
-      ]);
-      const [local, visita] = await Promise.all([equipoLocalRef.current.obtener(), equipoVisitaRef.current.obtener()]);
-      if (!local || !visita) throw new Error('Ponele un nombre a cada equipo');
-      // El quinteto inicial ya no se elige acá — se elige en la Mesa de
-      // control, donde se puede volver a ajustar en cualquier momento (por
-      // ejemplo al empezar cada cuarto), así que el partido arranca sin
-      // nadie en cancha todavía.
-      const { partido } = await api.crearPartido({
-        equipo_local_id: local.id,
-        equipo_visita_id: visita.id,
-        quinteto_local_ids: [],
-        quinteto_visita_ids: [],
-        diseno_id: disenoGuardado?.id || inicial?.id || null,
-      });
-      // Los jugadores marcados "solo para este partido" (ver EquipoFicha)
-      // quedaron pendientes porque hasta acá no existía un partido_id real
-      // al que atarlos — recién ahora se guardan de verdad.
-      await Promise.all([
-        equipoLocalRef.current?.flushTemporales(partido.id),
-        equipoVisitaRef.current?.flushTemporales(partido.id),
-      ]);
+      const disenoGuardado = await guardarAhora();
+      const { partido } = await api.crearPartido({ diseno_id: disenoGuardado?.id || inicial?.id || null });
       setPartidoId(partido.id);
     } catch (err) {
       setErrorPartido(err.message);
@@ -1478,54 +1433,12 @@ function FormularioDiseno({ inicial, onGuardar, onCancelar }) {
     }
   };
 
-  // Confirmación del aviso de "Empezar partido nuevo" (ver más abajo, en la
-  // pestaña Equipos) — mismo prepararPartido() de siempre, solo que acá el
-  // usuario ya tuvo la chance de elegir otro equipo guardado, cargar uno
-  // nuevo (con logo y nómina) o dejar los que ya estaban, antes de tocar
-  // este botón. Si sale bien, vuelve solo a "Juego en vivo" a mostrar la
-  // Mesa con el partido ya armado.
-  // Cruces guardados (local + visita), dentro del propio diseño.
-  const guardarCruce = async () => {
-    try {
-      const [loc, vis] = await Promise.all([equipoLocalRef.current?.obtener(), equipoVisitaRef.current?.obtener()]);
-      if (!loc?.id || !vis?.id) return setError('Elegí los dos equipos antes de guardar el cruce');
-      const sugerido = `${equipoLocalVivo?.nombre || 'Local'} vs ${equipoVisitaVivo?.nombre || 'Visita'}`;
-      const nombre = window.prompt('Nombre del cruce (ej: Liga Sub-15 · Fecha 3)', sugerido);
-      if (!nombre?.trim()) return;
-      cambiarConfig('crucesGuardados', [...(config.crucesGuardados || []), { id: Date.now(), nombre: nombre.trim().slice(0, 60), localId: loc.id, visitaId: vis.id }]);
-    } catch (err) {
-      setError(err.message);
-    }
-  };
-  const aplicarCruce = async (c) => {
-    try {
-      await Promise.all([equipoLocalRef.current?.elegir(c.localId), equipoVisitaRef.current?.elegir(c.visitaId)]);
-    } catch (err) {
-      setError(err.message);
-    }
-  };
-  const confirmarPartidoNuevo = async () => {
-    await prepararPartido();
-    setPreparandoPartidoNuevo(false);
-    setPestanaExterna('jugar');
-  };
-
   // "Juego en vivo" nunca debe pedir un click de "crear partido": apenas se
   // entra a esa pestaña (y no hay uno ya preparado), se arma solo. Cambiar
   // de pestaña y volver reusa el mismo partido — no crea uno nuevo cada vez.
   useEffect(() => {
     if (pestanaExterna !== 'jugar') return;
-    if (!partidoId && !preparandoPartido && !errorPartido) {
-      prepararPartido();
-      return;
-    }
-    // Si el partido ya existía (no es la primera vez que se entra acá en
-    // esta visita), igual hay que asegurarse de que cualquier nombre/color/
-    // logo recién tipeado en "Equipos" ya haya llegado al servidor antes de
-    // mirar la Mesa — si no, se podía ver un instante el dato viejo hasta
-    // que el guardado de fondo (hasta 500ms) terminara solo.
-    equipoLocalRef.current?.guardarAhora();
-    equipoVisitaRef.current?.guardarAhora();
+    if (!partidoId && !preparandoPartido && !errorPartido) prepararPartido();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [pestanaExterna]);
 
@@ -2170,27 +2083,14 @@ function FormularioDiseno({ inicial, onGuardar, onCancelar }) {
 
       {/* Los dos paneles quedan siempre montados (se ocultan con `hidden`,
           no con un `if`/ternario) — así cambiar de pestaña es instantáneo
-          para los dos lados: ni se pierden las referencias a EquipoFicha, ni
-          se desconecta el socket de la Mesa embebida cada vez que mirás
+          para los dos lados: no se
+          desconecta el socket de la Mesa embebida cada vez que mirás
           "Personalizar tablero" un segundo. */}
       <div className="grupo-personalizacion" hidden={pestanaExterna !== 'jugar'}>
         <div className="fila-form" style={{ justifyContent: 'space-between' }}>
           <div className="grupo-titulo" style={{ margin: 0 }}>🏀 Juego en vivo</div>
           {partidoId && (
             <div className="fila-form" style={{ margin: 0 }}>
-              <button
-                type="button"
-                className="btn-secundario btn-chico"
-                disabled={preparandoPartido}
-                title="Te lleva a Equipos para elegir un equipo guardado, cargar uno nuevo (logo y nómina incluidos) o dejar los mismos, antes de arrancar. El enlace de OBS es siempre el mismo, no hace falta cambiarlo en OBS."
-                onClick={() => {
-                  setPreparandoPartidoNuevo(true);
-                  setPestanaExterna('personalizar');
-                  setSeccionAbierta('equipos');
-                }}
-              >
-                🔄 Empezar partido nuevo
-              </button>
               <div className="pestanas-personalizacion" style={{ margin: 0, maxWidth: 320 }}>
                 <button type="button" className={`pestana-btn ${mesaModo === 'amplia' ? 'activa' : ''}`} onClick={() => setMesaModo('amplia')}>
                   Mesa amplia
@@ -2292,79 +2192,6 @@ function FormularioDiseno({ inicial, onGuardar, onCancelar }) {
                   {p.icono} {p.etiqueta}
                 </button>
               ))}
-            </div>
-
-            {/* ───────── EQUIPOS ───────── */}
-            <div className="grupo-personalizacion" hidden={seccionAbierta !== 'equipos'}>
-              <div className="grupo-titulo">👕 Equipos y reglas del partido</div>
-              {preparandoPartidoNuevo && (
-                <div className="tarjeta" style={{ borderColor: 'var(--primario)', marginBottom: 10 }}>
-                  <strong>Vas a empezar un partido nuevo.</strong>
-                  <p className="texto-tenue" style={{ margin: '4px 0 10px' }}>
-                    Elegí un equipo guardado, cargá uno nuevo (con su logo y nómina) o dejá los que ya están abajo —
-                    después confirmá acá. El partido anterior, si ya tenía jugadas, queda guardado en "Partidos" y el
-                    enlace de OBS sigue siendo el mismo.
-                  </p>
-                  {(config.crucesGuardados || []).length > 0 && (
-                    <div className="cruces-guardados">
-                      <span className="texto-tenue">Cruces guardados:</span>
-                      {config.crucesGuardados.map((c) => (
-                        <span key={c.id} className="chip-guardado">
-                          <button type="button" title="Cargar estos dos equipos" onClick={() => aplicarCruce(c)}>{c.nombre}</button>
-                          <button type="button" aria-label={`Borrar ${c.nombre}`} onClick={() => cambiarConfig('crucesGuardados', config.crucesGuardados.filter((x) => x.id !== c.id))}>✕</button>
-                        </span>
-                      ))}
-                    </div>
-                  )}
-                  <div className="fila-form" style={{ margin: 0 }}>
-                    <button type="button" className="btn-secundario" onClick={guardarCruce} title="Guardar este local + visita para cargarlos de un toque la próxima vez">💾 Guardar este cruce</button>
-                    <button type="button" className="btn-primario" disabled={preparandoPartido} onClick={confirmarPartidoNuevo}>
-                      {preparandoPartido ? 'Preparando…' : '✓ Confirmar y empezar partido nuevo'}
-                    </button>
-                    <button type="button" className="btn-link" onClick={() => { setPreparandoPartidoNuevo(false); setPestanaExterna('jugar'); }}>
-                      Cancelar
-                    </button>
-                  </div>
-                </div>
-              )}
-              <div className="grilla-dos-columnas" style={{ marginBottom: 10 }}>
-                {cargandoEquiposActivos ? (
-                  <>
-                    <p className="texto-tenue">Cargando equipo local…</p>
-                    <p className="texto-tenue">Cargando equipo visita…</p>
-                  </>
-                ) : (
-                  <>
-                    <EquipoFicha
-                      ref={equipoLocalRef}
-                      titulo="Local"
-                      valorDefecto="Local"
-                      equipoActivo={equipoLocalActivo}
-                      equipos={equipos}
-                      logos={logos}
-                      onLogoSubido={(l) => setLogos((prev) => [l, ...prev])}
-                      onEquipoCreado={(eq) => setEquipos((prev) => (prev.some((e) => e.id === eq.id) ? prev.map((e) => (e.id === eq.id ? eq : e)) : [...prev, eq]))}
-                      onCambio={setEquipoLocalVivo}
-                      permitirCambiarEquipo={preparandoPartidoNuevo}
-                    />
-                    <EquipoFicha
-                      ref={equipoVisitaRef}
-                      titulo="Visita"
-                      valorDefecto="Visita"
-                      equipoActivo={equipoVisitaActivo}
-                      equipos={equipos}
-                      logos={logos}
-                      onLogoSubido={(l) => setLogos((prev) => [l, ...prev])}
-                      onEquipoCreado={(eq) => setEquipos((prev) => (prev.some((e) => e.id === eq.id) ? prev.map((e) => (e.id === eq.id ? eq : e)) : [...prev, eq]))}
-                      onCambio={setEquipoVisitaVivo}
-                      permitirCambiarEquipo={preparandoPartidoNuevo}
-                    />
-                  </>
-                )}
-              </div>
-              <p className="texto-tenue" style={{ margin: '0 0 10px' }}>
-                Opcional — sin nómina, se juega "Local" vs "Visita". Los cambios se ven al instante en la transmisión.
-              </p>
             </div>
 
             {/* ───────── MARCADOR ───────── */}

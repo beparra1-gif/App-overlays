@@ -24,7 +24,6 @@ export default function NavBar() {
       <NavLink to="/en-vivo" className="navbar-link navbar-link-vivo" title="Abrir la Mesa de control del partido en curso">🔴 En vivo</NavLink>
       <NavLink to="/disenos" className="navbar-link">Diseños</NavLink>
       <NavLink to="/partidos" className="navbar-link">Partidos</NavLink>
-      <NavLink to="/temporadas" className="navbar-link">Temporadas</NavLink>
       <NavLink to="/equipos" className="navbar-link">Equipos</NavLink>
       <NavLink to="/logos" className="navbar-link">Logos</NavLink>
       <NavLink to="/publicidad" className="navbar-link">Publicidad</NavLink>

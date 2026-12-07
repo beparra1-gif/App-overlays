@@ -672,6 +672,7 @@
   .mv-wrap.mv-columna-control.mv-tipo-jugadora { display: block; }
   .mv-wrap.mv-columna-control .mv-layout-grid { display: grid !important; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(240px, .62fr) !important; grid-template-areas: "local visita centro" !important; gap: 10px; align-items: stretch; }
   .mv-wrap.mv-columna-control.mv-control-centro .mv-layout-grid { grid-template-columns: minmax(0, 1fr) minmax(240px, .62fr) minmax(0, 1fr) !important; grid-template-areas: "local centro visita" !important; }
+  .mv-wrap.mv-columna-control.mv-control-izquierda .mv-layout-grid { grid-template-columns: minmax(240px, .62fr) minmax(0, 1fr) minmax(0, 1fr) !important; grid-template-areas: "centro local visita" !important; }
   .mv-wrap.mv-columna-control .mv-zona-local { grid-area: local !important; order: 0 !important; }
   .mv-wrap.mv-columna-control .mv-zona-visita { grid-area: visita !important; order: 0 !important; }
   .mv-wrap.mv-columna-control .mv-zona-centro { grid-area: centro !important; grid-column: auto !important; order: 0 !important; display: flex !important; flex-direction: column; gap: 8px; }

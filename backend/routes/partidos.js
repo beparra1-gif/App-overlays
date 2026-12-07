@@ -1,7 +1,7 @@
 import { Router } from 'express';
 import pool from '../db.js';
 import { authenticate, firmarTokenLector, versionDeSesion } from '../middleware/auth.js';
-import { construirEstado, reiniciarPartido } from '../socket/estadoPartido.js';
+import { construirEstado, reiniciarPartido, archivarPartido, equipoVacio, borrarBorradorSuelto } from '../socket/estadoPartido.js';
 import { generarToken } from '../utils/token.js';
 
 const router = Router();
@@ -90,16 +90,19 @@ router.post('/', async (req, res) => {
   const quintetoVisitaIds = Array.isArray(req.body?.quinteto_visita_ids) ? req.body.quinteto_visita_ids.map(Number) : [];
   const disenoIdMarcador = req.body?.diseno_id ? Number(req.body.diseno_id) : null;
 
-  if (!equipoLocalId || !equipoVisitaId || equipoLocalId === equipoVisitaId) {
+  // Sin equipos (Diseños → Juego en vivo): los equipos y nóminas se eligen en la Mesa,
+  // así que el partido nace con dos nóminas rápidas vacías (o retoma el activo tal cual).
+  const sinEquipos = !req.body?.equipo_local_id && !req.body?.equipo_visita_id;
+  if (!sinEquipos && (!equipoLocalId || !equipoVisitaId || equipoLocalId === equipoVisitaId)) {
     return res.status(400).json({ error: 'Selecciona dos equipos distintos' });
   }
 
   try {
-    const equipos = await pool.query('SELECT id FROM equipos WHERE id = ANY($1::int[]) AND user_id = $2', [
+    const equipos = sinEquipos ? null : await pool.query('SELECT id FROM equipos WHERE id = ANY($1::int[]) AND user_id = $2', [
       [equipoLocalId, equipoVisitaId],
       req.userId,
     ]);
-    if (equipos.rows.length !== 2) return res.status(404).json({ error: 'Alguno de los equipos no existe' });
+    if (!sinEquipos && equipos.rows.length !== 2) return res.status(404).json({ error: 'Alguno de los equipos no existe' });
 
     let configDiseno = null;
     if (disenoIdMarcador) {
@@ -127,7 +130,7 @@ router.post('/', async (req, res) => {
         if (existente) {
           const escenasExistentes = await pool.query('SELECT * FROM escenas WHERE partido_id = $1 ORDER BY creado_en ASC', [existente.id]);
           const mismoEmparejamiento = existente.equipo_local_id === equipoLocalId && existente.equipo_visita_id === equipoVisitaId;
-          if (mismoEmparejamiento) {
+          if (sinEquipos || mismoEmparejamiento) {
             return res.status(200).json({ partido: existente, escenas: escenasExistentes.rows });
           }
           const partidoReiniciado = await reiniciarPartido(existente, {
@@ -159,11 +162,13 @@ router.post('/', async (req, res) => {
     // todo resuelto (o a propósito vacío, para juego rápido). Ya no hace
     // falta el estado intermedio "prepartido" pidiendo lo mismo de nuevo en
     // la Mesa: el partido nace directo "en_curso".
+    const localId = sinEquipos ? await equipoVacio(req.userId, 'local', null, null) : equipoLocalId;
+    const visitaId = sinEquipos ? await equipoVacio(req.userId, 'visita', localId, null) : equipoVisitaId;
     const publicToken = generarToken();
     const resultado = await pool.query(
       `INSERT INTO partidos (user_id, public_token, equipo_local_id, equipo_visita_id, quinteto_local_ids, quinteto_visita_ids, minutos_periodo, minutos_prorroga, reloj_segundos, estado)
        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, 'en_curso') RETURNING *`,
-      [req.userId, publicToken, equipoLocalId, equipoVisitaId, quintetoLocalIds, quintetoVisitaIds, minutosPeriodo, minutosProrroga, minutosPeriodo * 60]
+      [req.userId, publicToken, localId, visitaId, quintetoLocalIds, quintetoVisitaIds, minutosPeriodo, minutosProrroga, minutosPeriodo * 60]
     );
     const partido = resultado.rows[0];
     const escenas = await crearEscenasPorDefecto(partido.id, disenoIdMarcador, configDiseno);
@@ -204,6 +209,13 @@ router.get('/:id', async (req, res) => {
   const partido = await partidoDelUsuario(req.params.id, req.userId);
   if (!partido) return res.status(404).json({ error: 'Partido no encontrado' });
   res.json({ partido: await construirEstado(partido) });
+});
+
+// Acta oficial completa (con las imágenes de las firmas), para imprimirla desde la Mesa.
+router.get('/:id/acta', async (req, res) => {
+  const partido = await partidoDelUsuario(req.params.id, req.userId);
+  if (!partido) return res.status(404).json({ error: 'Partido no encontrado' });
+  res.json({ acta: partido.acta || null });
 });
 
 // Enlace (y QR) para el celular que lee el marcador físico con la cámara:
@@ -256,7 +268,8 @@ router.delete('/:id', async (req, res) => {
     'SELECT nombre FROM disenos_guardados WHERE partido_activo_id = $1 AND user_id = $2',
     [partido.id, req.userId]
   );
-  if (disenosQueLoUsan.rows.length > 0) {
+  // ?forzar=1: el usuario ya vio el aviso y quiere borrarlo igual (el diseño creará otro partido y otro enlace).
+  if (disenosQueLoUsan.rows.length > 0 && req.query.forzar !== '1') {
     const nombres = disenosQueLoUsan.rows.map((d) => d.nombre).join(', ');
     return res.status(409).json({
       error: `Este partido es el tablero activo de "${nombres}" — no se puede eliminar mientras esté en uso, porque el enlace de ese diseño cambiaría. Reiniciá el partido o pasá ese diseño a otro partido primero.`,
@@ -265,10 +278,28 @@ router.delete('/:id', async (req, res) => {
 
   try {
     await pool.query('DELETE FROM partidos WHERE id = $1', [partido.id]);
+    for (const eq of [partido.equipo_local_id, partido.equipo_visita_id]) await borrarBorradorSuelto(eq);
     res.status(204).end();
   } catch (error) {
     console.error('[DELETE /partidos/:id]', error);
     res.status(500).json({ error: 'No se pudo eliminar el partido' });
+  }
+});
+
+// Guardar en "Partidos → Guardados": solo cuando el usuario lo pide (Mesa → Finalizar o antes de
+// reiniciar). Volver a guardarlo actualiza la misma foto.
+router.post('/:id/guardar', async (req, res) => {
+  const partido = await partidoDelUsuario(req.params.id, req.userId);
+  if (!partido) return res.status(404).json({ error: 'Partido no encontrado' });
+  try {
+    const archivado = await archivarPartido(partido);
+    if (!archivado) return res.status(400).json({ error: 'El partido todavía no tiene jugadas: no hay nada que guardar' });
+    const actualizado = (await pool.query('SELECT * FROM partidos WHERE id = $1', [partido.id])).rows[0];
+    req.app.locals.io?.to(`partido:${actualizado.public_token}`).emit('estado', await construirEstado(actualizado));
+    res.json({ archivado: { id: archivado.id } });
+  } catch (error) {
+    console.error('[POST /partidos/:id/guardar]', error);
+    res.status(500).json({ error: 'No se pudo guardar el partido' });
   }
 });
 

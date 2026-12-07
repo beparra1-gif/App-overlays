@@ -913,3 +913,42 @@
 .mv-atajos { flex-basis: 100%; display: flex; flex-wrap: wrap; gap: 6px 14px; padding: 8px 12px; border-radius: 12px; background: rgba(255, 255, 255, .06); font-size: 12.5px; color: #c9ced8; }
 .mv-atajos kbd { font-family: inherit; font-weight: 700; padding: 1px 6px; border-radius: 6px; border: 1px solid rgba(255, 255, 255, .25); background: rgba(255, 255, 255, .08); color: #fff; }
 .mv-topbar .mv-pill:disabled { opacity: .45; cursor: default; }
+
+/* Quinteto ideal del Resumen */
+.resumen-quinteto-lista { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 8px; margin-bottom: 12px; }
+.resumen-quinteto-carta { display: flex; flex-direction: column; gap: 2px; padding: 10px 12px; border-radius: 12px; border: 1px solid var(--borde); border-top: 4px solid var(--q-color); font-size: 13px; }
+.resumen-quinteto-carta.mvp { background: color-mix(in srgb, #ffb703 12%, transparent); border-color: #ffb703; }
+.resumen-quinteto-puesto { font-size: 11px; font-weight: 800; color: var(--texto-tenue); }
+.resumen-quinteto-carta small { color: var(--texto-tenue); }
+.resumen-quinteto-nums { font-size: 11px; margin-top: 4px; }
+.resumen-mapas { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px; }
+
+/* Acta cerrada: la planilla queda de solo lectura hasta desbloquearla. */
+.mv-acta-cerrada { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 10px 14px; margin-bottom: 10px; border-radius: 12px; background: #4a0f14; border: 1px solid #dc2626; color: #fecaca; font-size: 13px; }
+.mv-acta-cerrada > span { flex: 1; min-width: 220px; }
+.mv-solo-lectura .mp-wrap, .mv-solo-lectura .mv-scorebar, .mv-solo-lectura .mv-layout-grid { pointer-events: none; opacity: .55; filter: grayscale(.4); }
+.mv-solo-lectura .mp-jugadas { pointer-events: auto; }
+/* Ventana de firmas */
+.acta-modal { width: min(96vw, 760px); max-height: 92vh; overflow: auto; }
+.acta-firmantes { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 12px; }
+.acta-firmante label, .acta-obs { display: flex; flex-direction: column; gap: 4px; font-weight: 600; font-size: 13px; }
+.acta-firma-pad { position: relative; margin-top: 6px; }
+.acta-firma-pad canvas { width: 100%; height: auto; aspect-ratio: 10 / 3; background: #fff; border: 1.5px dashed var(--borde); border-radius: 10px; touch-action: none; cursor: crosshair; }
+.acta-firma-guia { position: absolute; left: 0; right: 0; top: 40%; text-align: center; color: #9ca3af; font-size: 12px; pointer-events: none; }
+.acta-obs { margin: 12px 0; }
+
+/* Aviso "gira a horizontal": solo pantallas táctiles en vertical (teléfono, tablet, iPad). */
+.mv-girar { display: none; }
+@media (orientation: portrait) and (pointer: coarse) {
+  .mv-girar {
+    position: fixed; inset: 0; z-index: 5000;
+    display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px;
+    padding: 24px; text-align: center;
+    background: #070b1a; color: #f1f4ff;
+  }
+  .mv-girar b { font-size: 22px; }
+  .mv-girar small { font-size: 14px; color: #8a95b8; max-width: 280px; }
+  .mv-girar-icono { font-size: 64px; display: inline-block; animation: mv-girar 1.8s ease-in-out infinite; }
+}
+@keyframes mv-girar { 0%, 30% { transform: rotate(0); } 60%, 100% { transform: rotate(-90deg); } }
+@media (prefers-reduced-motion: reduce) { .mv-girar-icono { animation: none; transform: rotate(-90deg); } }

@@ -134,10 +134,9 @@ router.put('/:id', async (req, res) => {
   const categoria = req.body?.categoria != null ? (String(req.body.categoria).trim() || null) : equipo.categoria;
   const rama = req.body?.rama !== undefined ? limpiarRama(req.body.rama) : equipo.rama;
   const codigo = req.body?.codigo !== undefined ? limpiarCodigo(req.body.codigo) : equipo.codigo;
-  // Un borrador deja de serlo apenas se le pone un nombre de verdad —
-  // nunca al revés: si ya era un equipo real, renombrarlo a "Local" (poco
-  // probable, pero por las dudas) no lo vuelve a esconder.
-  const borrador = equipo.borrador && NOMBRES_PLACEHOLDER.includes(nombre);
+  // Renombrar una nómina rápida de la Mesa NO la guarda: deja de ser borrador solo con
+  // POST /:id/guardar-nomina (el usuario lo pide explícitamente).
+  const borrador = equipo.borrador;
 
   try {
     const resultado = await pool.query(
@@ -251,10 +250,6 @@ router.post('/:id/jugadores', async (req, res) => {
       'INSERT INTO jugadores (equipo_id, dorsal, nombre, temporal, partido_id) VALUES ($1, $2, $3, $4, $5) RETURNING *',
       [equipo.id, dorsal, nombre, temporal, partidoId]
     );
-    // Cargar una nómina (aunque sea de un solo jugador) es tan "guardar el
-    // equipo de verdad" como renombrarlo — si todavía era borrador, deja
-    // de serlo.
-    if (equipo.borrador) await pool.query('UPDATE equipos SET borrador = false WHERE id = $1', [equipo.id]);
     if (!temporal) await avisarRosterActualizado(req.app.locals.io, equipo.id, req.userId);
     res.status(201).json({ jugador: conFotoUrl(resultado.rows[0]) });
   } catch (error) {
@@ -322,7 +317,6 @@ router.post('/:id/copiar-nomina', async (req, res) => {
          )`,
       [equipo.id, origen.id]
     );
-    if (equipo.borrador) await pool.query('UPDATE equipos SET borrador = false WHERE id = $1', [equipo.id]);
     await avisarRosterActualizado(req.app.locals.io, equipo.id, req.userId);
 
     const nominaFinal = await pool.query(
@@ -333,6 +327,48 @@ router.post('/:id/copiar-nomina', async (req, res) => {
   } catch (error) {
     console.error('[POST /equipos/:id/copiar-nomina]', error);
     res.status(500).json({ error: 'No se pudo copiar la nómina' });
+  }
+});
+
+// Mesa → "💾 Guardar en base de equipos": la nómina rápida (o los "solo este partido" de un
+// equipo guardado) pasa a ser permanente. Única forma, junto con crear el equipo en "Equipos",
+// de que una nómina quede guardada. Nunca guarda una nómina vacía.
+router.post('/:id/guardar-nomina', async (req, res) => {
+  const equipo = await equipoDelUsuario(req.params.id, req.userId);
+  if (!equipo) return res.status(404).json({ error: 'Equipo no encontrado' });
+  const partidoId = /^[0-9]+$/.test(String(req.body?.partido_id)) ? Number(req.body.partido_id) : null;
+  const nombre = req.body?.nombre != null ? String(req.body.nombre).trim() : equipo.nombre;
+  if (!nombre || NOMBRES_PLACEHOLDER.includes(nombre)) return res.status(400).json({ error: 'Ponele un nombre de verdad al equipo antes de guardarlo' });
+  const categoria = req.body?.categoria !== undefined ? (String(req.body.categoria || '').trim() || null) : equipo.categoria;
+  const rama = req.body?.rama !== undefined ? limpiarRama(req.body.rama) : equipo.rama;
+
+  const cliente = await pool.connect();
+  try {
+    await cliente.query('BEGIN');
+    const cantidad = await cliente.query(
+      'SELECT COUNT(*)::int AS n FROM jugadores WHERE equipo_id = $1 AND (temporal = false OR partido_id = $2)',
+      [equipo.id, partidoId]
+    );
+    if (cantidad.rows[0].n === 0) {
+      await cliente.query('ROLLBACK');
+      return res.status(400).json({ error: 'La nómina está vacía: cargá al menos un jugador antes de guardarla' });
+    }
+    if (partidoId) {
+      await cliente.query('UPDATE jugadores SET temporal = false, partido_id = NULL WHERE equipo_id = $1 AND partido_id = $2', [equipo.id, partidoId]);
+    }
+    const resultado = await cliente.query(
+      'UPDATE equipos SET borrador = false, nombre = $1, categoria = $2, rama = $3 WHERE id = $4 RETURNING *',
+      [nombre, categoria, rama, equipo.id]
+    );
+    await cliente.query('COMMIT');
+    await avisarPartidosDelEquipo(req.app.locals.io, equipo.id, req.userId);
+    res.json({ equipo: resultado.rows[0], jugadores: cantidad.rows[0].n });
+  } catch (error) {
+    await cliente.query('ROLLBACK').catch(() => {});
+    console.error('[POST /equipos/:id/guardar-nomina]', error);
+    res.status(500).json({ error: 'No se pudo guardar la nómina' });
+  } finally {
+    cliente.release();
   }
 });
 

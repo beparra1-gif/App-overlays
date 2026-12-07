@@ -34,6 +34,8 @@ import {
 import './mesa.css';
 import './mesaTipos.css';
 import MesaPro from './MesaPro';
+import { ModalActa, imprimirActa } from './acta';
+import FichaEquipoMesa from './fichaEquipoMesa';
 
 // `partidoId`/`embebido` existen para poder mostrar la Mesa embebida dentro
 // de "Personalizar diseño → Juego en vivo" (mismo componente, sin navegar a
@@ -61,8 +63,14 @@ export default function Mesa({ partidoId, embebido = false, onPartidoCambio }) {
   const [tipoMesa, setTipoMesa] = useState(() => { try { return localStorage.getItem('mesa_tipo') || 'clasica'; } catch { return 'clasica'; } });
   const elegirTipoMesa = (t) => { setTipoMesa(t); try { localStorage.setItem('mesa_tipo', t); } catch { /* opcional */ } };
   // Reloj, período, acciones y últimas jugadas en una columna a la derecha (una sola mano).
-  const [ladoDerecho, setLadoDerecho] = useState(() => { try { return localStorage.getItem('mesa_lado') === 'derecho'; } catch { return false; } });
-  const alternarLadoDerecho = () => setLadoDerecho((v) => { try { localStorage.setItem('mesa_lado', v ? 'centro' : 'derecho'); } catch { /* opcional */ } return !v; });
+  // Columna de control (reloj, período, botonera): al centro, a la derecha o a la izquierda.
+  const [ladoControl, setLadoControl] = useState(() => { try { const v = localStorage.getItem('mesa_lado'); return v === 'derecho' ? 'derecha' : v === 'izquierda' ? 'izquierda' : 'centro'; } catch { return 'centro'; } });
+  const alternarLadoControl = () => setLadoControl((v) => {
+    const siguiente = { centro: 'derecha', derecha: 'izquierda', izquierda: 'centro' }[v];
+    try { localStorage.setItem('mesa_lado', siguiente === 'derecha' ? 'derecho' : siguiente); } catch { /* opcional */ }
+    return siguiente;
+  });
+  const etiquetaLadoControl = { centro: 'al centro', derecha: 'a la derecha', izquierda: 'a la izquierda' }[ladoControl];
   const [temaMesa, setTemaMesa] = useState(() => { try { return localStorage.getItem('mesa_tema') || 'original'; } catch { return 'original'; } });
   const elegirTemaMesa = (t) => { setTemaMesa(t); try { localStorage.setItem('mesa_tema', t); } catch { /* opcional */ } };
   const clasica = tipoMesa === 'clasica';
@@ -70,6 +78,7 @@ export default function Mesa({ partidoId, embebido = false, onPartidoCambio }) {
   // Cajón de gráficos (Tablet y Por jugadora lo pliegan; Consola lo deja fijo al costado).
   const [aireAbierto, setAireAbierto] = useState(false);
   const [mostrarResumen, setMostrarResumen] = useState(false);
+  const [mostrarActa, setMostrarActa] = useState(false);
   const [enPantallaCompleta, setEnPantallaCompleta] = useState(false);
   // Mesa propia (no embebida): ocupa siempre la pantalla visible exacta, sin
   // scroll de página; "Pantalla completa" solo suma esconder la barra del navegador.
@@ -318,9 +327,22 @@ export default function Mesa({ partidoId, embebido = false, onPartidoCambio }) {
     emitirAccion('MARCADOR_ALERTA', { texto: 'MINUTO SOLICITADO', equipo, autoOcultar: true });
   };
 
+  // Un partido se guarda en "Partidos → Guardados" solo si el usuario lo pide.
+  const guardarPartido = async () => {
+    try {
+      await api.guardarPartido(partido.id);
+      return true;
+    } catch (err) {
+      setError(err.message);
+      return false;
+    }
+  };
+  const tieneJugadas = () => Boolean(partido?.ultimaJugada || partido?.ptsLocal || partido?.ptsVisita);
+
   const finalizarPartido = () => {
     if (!window.confirm('¿Finalizar el partido? Podés reiniciarlo después si hace falta jugar otro con el mismo enlace.')) return;
     emitirAccion('ESTADO_PARTIDO', { estado: 'finalizado' });
+    if (tieneJugadas() && !partido.guardado && window.confirm('¿Guardar este partido en "Partidos"? Si no, sus estadísticas se pierden al reiniciar la mesa.')) guardarPartido();
   };
 
   useEffect(() => {
@@ -526,8 +548,11 @@ export default function Mesa({ partidoId, embebido = false, onPartidoCambio }) {
   // existente/equipo nuevo — la nómina se perdía igual salvo que se
   // marcara "mantener", así que en la práctica esa elección de más solo
   // agregaba pasos para algo que hoy es siempre el mismo resultado.
-  const reiniciarPartido = () => {
+  const reiniciarPartido = async () => {
     if (!window.confirm('¿Reiniciar el partido? Vuelve el marcador, faltas, reloj y estadísticas a cero, y deja la mesa sin nómina para elegirla de nuevo (los equipos guardados no se tocan). El enlace de transmisión no cambia.')) return;
+    if (tieneJugadas() && !partido.guardado
+      && window.confirm('Este partido no está guardado. ¿Guardarlo en "Partidos" antes de reiniciar?\n\nAceptar = guardar y reiniciar · Cancelar = reiniciar sin guardar')
+      && !(await guardarPartido())) return;
     emitirAccion('PARTIDO_REINICIAR');
     setJugadas([]);
   };
@@ -826,6 +851,21 @@ export default function Mesa({ partidoId, embebido = false, onPartidoCambio }) {
 
   const escenaMarcadorActual = escenas.find((e) => e.tipo === 'marcador');
 
+  // Acta oficial: PDF (con las firmas, que no viajan en el estado), cierre y desbloqueo.
+  const actaCerrada = Boolean(partido.acta?.cerrada);
+  const imprimirActaOficial = () => api.obtenerActa(partido.id).then((d) => imprimirActa(partido, d.acta)).catch((e) => setError(e.message || 'No se pudo abrir el acta'));
+  const desbloquearPlanilla = () => {
+    if (window.confirm('¿Desbloquear la planilla? Las firmas del acta se descartan (habrá que firmar de nuevo) y el desbloqueo queda registrado.')) emitirAccion('ACTA_DESBLOQUEAR');
+  };
+  const botonesActa = (
+    <>
+      <button className="btn-secundario" onClick={imprimirActaOficial} title="Acta oficial lista para imprimir o Guardar como PDF">📄 Acta oficial (PDF)</button>
+      {actaCerrada
+        ? <button className="btn-secundario" onClick={desbloquearPlanilla}>🔓 Desbloquear planilla</button>
+        : <button className="btn-primario" onClick={() => { setMostrarResumen(false); setMostrarActa(true); }}>✍ Cerrar y firmar acta</button>}
+    </>
+  );
+
   const reproducirNomina = (modo) => emitirAccion('NOMINA_REPRODUCIR', { modo, ocultarMarcador });
   // Presentación automática por dorsal (menor a mayor). Cada paso manda la
   // lista acumulada de ESE equipo: el último es quien entra en grande y el
@@ -961,7 +1001,20 @@ export default function Mesa({ partidoId, embebido = false, onPartidoCambio }) {
           "en_curso" directo a la mesa en vivo. */}
 
       {partido.estado === 'en_curso' && (
-        <div className={`mv-wrap mv-tipo-${tipoMesa} ${temaMesa !== 'original' ? `mt-tema mt-tema-${temaMesa}` : ''} ${modoApp ? 'mv-app' : ''} mv-columna-control ${ladoDerecho ? '' : 'mv-control-centro'} ${modoApp || enPantallaCompleta ? 'mv-pantalla-completa' : ''} ${modoTablet !== 'completo' ? `mv-modo-${modoTablet}` : ''}`} ref={mesaEnVivoRef} style={{ '--mt-local': partido.equipoLocal.color || '#ff3b30', '--mt-visita': partido.equipoVisita.color || '#0a84ff' }}>
+        <div className={`mv-wrap ${actaCerrada ? 'mv-solo-lectura' : ''} mv-tipo-${tipoMesa} ${temaMesa !== 'original' ? `mt-tema mt-tema-${temaMesa}` : ''} ${modoApp ? 'mv-app' : ''} mv-columna-control mv-control-${ladoControl} ${modoApp || enPantallaCompleta ? 'mv-pantalla-completa' : ''} ${modoTablet !== 'completo' ? `mv-modo-${modoTablet}` : ''}`} ref={mesaEnVivoRef} style={{ '--mt-local': partido.equipoLocal.color || '#ff3b30', '--mt-visita': partido.equipoVisita.color || '#0a84ff' }}>
+          {/* Teléfono o tablet en vertical: la mesa se usa solo en horizontal (en PC no aparece). */}
+          <div className="mv-girar" role="alert">
+            <span className="mv-girar-icono" aria-hidden="true">📱</span>
+            <b>Gira el dispositivo a horizontal</b>
+            <small>La Mesa de control se usa con la pantalla en horizontal.</small>
+          </div>
+          {actaCerrada && (
+            <div className="mv-acta-cerrada" role="status">
+              <span>🔒 <b>ACTA OFICIAL CERRADA Y FIRMADA</b> · Estadísticas bloqueadas (solo lectura)</span>
+              <button type="button" className="mv-pill" onClick={imprimirActaOficial}>📄 Acta PDF</button>
+              <button type="button" className="mv-pill" onClick={desbloquearPlanilla}>🔓 Desbloquear planilla</button>
+            </div>
+          )}
           {finCuarto && (
             <div className="mv-fin-cuarto" role="dialog" aria-label="Fin del cuarto">
               <div className="mv-fin-cuarto-cabeza">
@@ -1041,8 +1094,8 @@ export default function Mesa({ partidoId, embebido = false, onPartidoCambio }) {
             <button className={`mv-pill ${bocinaActiva ? 'activa' : ''}`} onClick={alternarBocina} title="Bocina al terminar cada cuarto">
               {bocinaActiva ? '🔔 Bocina' : '🔕 Bocina'}
             </button>
-            <button className={`mv-pill ${ladoDerecho ? 'activa' : ''}`} onClick={alternarLadoDerecho} title="Columna de reloj y período entre Local y Visita, o a la derecha para usar con una mano">
-              ✋ {ladoDerecho ? 'Control a la derecha' : 'Control al centro'}
+            <button className={`mv-pill ${ladoControl !== 'centro' ? 'activa' : ''}`} onClick={alternarLadoControl} title="Columna de control entre Local y Visita, a la derecha o a la izquierda (tocá para cambiar)">
+              ✋ Control {etiquetaLadoControl}
             </button>
             <button className={`mv-pill ${verAtajos ? 'activa' : ''}`} onClick={() => setVerAtajos((v) => !v)} title="Atajos de teclado">⌨️ Atajos</button>
             {verAtajos && (
@@ -1137,7 +1190,7 @@ export default function Mesa({ partidoId, embebido = false, onPartidoCambio }) {
                 <div className="mv-config-botones">
                   <button className="mv-pill" onClick={() => { setVerConfig(false); setMostrarResumen(true); }}>📊 Resumen / intertanto</button>
                   <button className={`mv-pill ${bocinaActiva ? 'activa' : ''}`} onClick={alternarBocina}>{bocinaActiva ? '🔔 Bocina: sí' : '🔕 Bocina: no'}</button>
-                  <button className={`mv-pill ${ladoDerecho ? 'activa' : ''}`} onClick={alternarLadoDerecho}>{ladoDerecho ? '✋ Control: a la derecha' : '✋ Control: al centro'}</button>
+                  <button className={`mv-pill ${ladoControl !== 'centro' ? 'activa' : ''}`} onClick={alternarLadoControl}>✋ Control: {etiquetaLadoControl}</button>
                   <button className={`mv-pill ${partido.sincronizacionCamara?.activo ? (lectorEstado?.conectado ? 'activa' : 'mv-pill-alerta') : ''}`} onClick={() => { setVerConfig(false); setMostrarCamara(true); }} title="Leer el marcador del estadio con la cámara de un celular, o dejarlo manual">
                     {!partido.sincronizacionCamara?.activo ? '📷 Marcador: manual' : lectorEstado?.conectado ? '📷 Marcador por cámara ●' : '📷 Cámara sin señal'}
                   </button>
@@ -1254,6 +1307,7 @@ export default function Mesa({ partidoId, embebido = false, onPartidoCambio }) {
               jugadas={jugadas}
               deshacer={deshacerUltima}
               describirUltima={describirUltima}
+              onResumen={() => setMostrarResumen(true)}
             />
           ) : (<>
           <div className="mv-scorebar">
@@ -1477,6 +1531,9 @@ export default function Mesa({ partidoId, embebido = false, onPartidoCambio }) {
         <div className="pagina-centrada">
           <p>Este partido ya finalizó. Marcador final: {partido.ptsLocal} - {partido.ptsVisita}</p>
           <div className="fila-form" style={{ justifyContent: 'center' }}>
+            {partido.guardado
+              ? <span className="texto-tenue">✓ Guardado en Partidos</span>
+              : tieneJugadas() && <button className="btn-primario" onClick={guardarPartido}>💾 Guardar partido</button>}
             <button className="btn-secundario" onClick={reiniciarPartido}>🔄 Reiniciar partido (mismo enlace)</button>
             {!embebido && <Link className="btn-secundario" to="/partidos">📊 Ver estadísticas en Partidos</Link>}
           </div>
@@ -1530,7 +1587,8 @@ export default function Mesa({ partidoId, embebido = false, onPartidoCambio }) {
           onCerrar={() => setMostrarCamara(false)}
         />
       )}
-      {mostrarResumen && <ModalResumen partido={partido} intertantoActivo={intertantoActivo} sinIntertanto={sinIntertanto} onAlternarIntertanto={alternarIntertanto} onCerrar={() => setMostrarResumen(false)} />}
+      {mostrarResumen && <ModalResumen partido={partido} intertantoActivo={intertantoActivo} sinIntertanto={sinIntertanto} onAlternarIntertanto={alternarIntertanto} onCerrar={() => setMostrarResumen(false)} botonesActa={botonesActa} />}
+      {mostrarActa && <ModalActa partido={partido} onCerrar={() => setMostrarActa(false)} onCerrarActa={(datos) => { emitirAccion('ACTA_CERRAR', datos); setMostrarActa(false); }} />}
 
       {modalNomina && (
         <ModalRoster onCerrar={() => { setModalNomina(null); setModalElegirEquipo(false); }}>
@@ -1549,6 +1607,15 @@ export default function Mesa({ partidoId, embebido = false, onPartidoCambio }) {
               Elegir una nómina la usa tal cual para este partido. Quitarla (o sacar un jugador con ✕) solo la saca de la mesa: los equipos guardados no se tocan.
             </p>
           </div>
+          <FichaEquipoMesa
+            equipo={modalNomina === 'local' ? partido.equipoLocal : partido.equipoVisita}
+            partidoId={partido.id}
+            roster={rosterJuego[modalNomina]}
+            onGuardado={() => {
+              const eq = modalNomina === 'local' ? partido.equipoLocal : partido.equipoVisita;
+              api.listarJugadores(eq.id, partido.id).then((r) => (modalNomina === 'local' ? setRosterLocalCompleto : setRosterVisitaCompleto)(r.jugadores)).catch(() => {});
+            }}
+          />
           <EquipoRoster
             equipo={modalNomina === 'local' ? partido.equipoLocal : partido.equipoVisita}
             roster={rosterJuego[modalNomina]}

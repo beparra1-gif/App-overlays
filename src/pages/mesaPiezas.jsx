@@ -1,11 +1,11 @@
 import { useEffect, useRef, useState } from 'react';
-import { api } from '../api/client';
 import { useRelojVivo, useRelojPosesion, formatearPosesion, contrasteTexto, formatearReloj as formatearRelojVivo } from '../marcadores/utils';
-import EquipoRoster from '../components/EquipoRoster';
 import SelectorNomina from '../components/SelectorNomina';
 import TablaEstadisticas, { descargarCsv, imprimirResumen } from '../components/TablaEstadisticas';
 import { hayNominas, lideresPartido, tablaPorPeriodo, tituloIntertanto } from '../marcadores/intertanto';
 import { sonarBocina } from './mesaAyudas';
+import { quintetoIdeal, formatoSigno } from '../marcadores/valoracion';
+import { MapaTiros } from './cancha2dVista';
 
 // Piezas de la Mesa de control (ventanas, botones, reloj): viven aparte de
 // Mesa.jsx para que la página principal quede solo con el estado y el armado.
@@ -172,7 +172,7 @@ export function AvisoAnotacion({ pendiente, equipo, jugadoras, restantes, onAsig
   );
 }
 
-export function ModalResumen({ partido, intertantoActivo, sinIntertanto, onAlternarIntertanto, onCerrar }) {
+export function ModalResumen({ partido, intertantoActivo, sinIntertanto, onAlternarIntertanto, onCerrar, botonesActa = null }) {
   const columnas = tablaPorPeriodo(partido);
   const lideres = lideresPartido(partido, ['pts', 'reb', 'ast', 'stl']);
   const { titulo, subtitulo } = tituloIntertanto(partido);
@@ -220,10 +220,39 @@ export function ModalResumen({ partido, intertantoActivo, sinIntertanto, onAlter
         ) : (
           <p className="texto-tenue">Cargá las nóminas para ver líderes y estadísticas por jugador — sin nómina, el Intertanto muestra solo el marcador y los puntos por cuarto.</p>
         )}
+        {hayNominas(partido) && quintetoIdeal(partido).length > 0 && (
+          <div className="resumen-quinteto">
+            <p className="mv-config-seccion">Quinteto ideal · por valoración</p>
+            <div className="resumen-quinteto-lista">
+              {quintetoIdeal(partido).map((j, i) => (
+                <div key={`${j.equipo}-${j.id}`} className={`resumen-quinteto-carta ${i === 0 ? 'mvp' : ''}`} style={{ '--q-color': j.color || '#8e8e93' }}>
+                  <span className="resumen-quinteto-puesto">{i === 0 ? '⭐ MVP' : `${i + 1}°`}</span>
+                  <b>#{j.dorsal ?? '–'} {j.nombre}</b>
+                  <small>{j.equipoNombre}</small>
+                  <span className="resumen-quinteto-nums">{j.pts || 0} PTS · {j.reb || 0} REB · {j.ast || 0} AST · <b>VAL {formatoSigno(j.val)}</b></span>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+        {partido.tiros?.length > 0 && (
+          <>
+            <p className="mv-config-seccion">Mapa de tiros</p>
+            <div className="resumen-mapas">
+              {['local', 'visita'].map((lado) => (
+                <div key={lado}>
+                  <strong>{lado === 'local' ? partido.equipoLocal.nombre : partido.equipoVisita.nombre}</strong>
+                  <MapaTiros partido={partido} equipo={lado} />
+                </div>
+              ))}
+            </div>
+          </>
+        )}
         {hayNominas(partido) && <TablaEstadisticas equipoLocal={partido.equipoLocal} equipoVisita={partido.equipoVisita} />}
         <div className="fila-form" style={{ flexWrap: 'wrap' }}>
           <button className="btn-secundario" onClick={() => descargarCsv(partido)} title="Planilla para Excel o Google Sheets">⬇ Planilla (CSV)</button>
           <button className="btn-secundario" onClick={() => imprimirResumen(partido)} title="Se abre lista para imprimir o Guardar como PDF">🖨 PDF / imprimir</button>
+          {botonesActa}
           <button className="btn-secundario" style={{ marginLeft: 'auto' }} onClick={onCerrar}>Cerrar</button>
         </div>
       </div>
@@ -246,108 +275,27 @@ export function ModalRoster({ onCerrar, children }) {
 }
 
 
-// Buscador de equipo guardado para copiar su nómina — antes era un <select>
-// plano con TODOS los equipos del usuario mezclados; un club con muchas
-// categorías/ramas ("Cultura Sub-13 Femenino", "Cultura Sub-15 Masculino",
-// etc.) se volvía imposible de navegar ahí. Acá se busca por nombre/
-// categoría de texto libre, y se puede acotar más por rama/categoría en
-// desplegables aparte. Si ninguno de los guardados es el que hace falta,
-// "+ Crear equipo nuevo" arma uno (nombre + categoría + rama, igual que en
-// "Equipos") y deja cargarle la nómina ahí mismo (dorsal solo o dorsal +
-// nombre, misma lógica de siempre) antes de usarlo para el partido — ese
-// equipo queda guardado de verdad, reusable después desde cualquier lado,
-// no es algo temporal solo para hoy.
+// "Elegir nómina guardada" (Mesa): equipos guardados (con o sin jugadores). Para un equipo
+// nuevo se usa una nómina rápida (onUsar(null)): se carga o pega en la Mesa y NO queda en
+// "Equipos" salvo que el usuario la guarde (ver FichaEquipoMesa).
 export function ModalElegirEquipo({ equipos, excluirIds, onUsar, onCerrar }) {
-  const [creando, setCreando] = useState(false);
-  const [nombreNuevo, setNombreNuevo] = useState('');
-  const [categoriaNueva, setCategoriaNueva] = useState('');
-  const [ramaNueva, setRamaNueva] = useState('');
-  const [guardandoNuevo, setGuardandoNuevo] = useState(false);
-  const [equipoNuevo, setEquipoNuevo] = useState(null);
-  const [rosterNuevo, setRosterNuevo] = useState([]);
-  const [error, setError] = useState('');
-
-  const disponibles = equipos.filter((e) => !excluirIds.includes(e.id) && e.jugadores_count > 0);
-
-  const crearEquipoNuevo = async (e) => {
-    e.preventDefault();
-    if (!nombreNuevo.trim()) return setError('Poné al menos el nombre del equipo');
-    setError('');
-    setGuardandoNuevo(true);
-    try {
-      const { equipo } = await api.crearEquipo({
-        nombre: nombreNuevo.trim(),
-        color: '#0a84ff',
-        categoria: categoriaNueva.trim() || null,
-        rama: ramaNueva || null,
-      });
-      setEquipoNuevo(equipo);
-    } catch (err) {
-      setError(err.message);
-    } finally {
-      setGuardandoNuevo(false);
-    }
+  const disponibles = equipos.filter((e) => !excluirIds.includes(e.id) && !e.borrador);
+  // Un equipo sin nómina se puede usar: las jugadas van al equipo con «Acciones Local/Visita».
+  const elegir = (e) => {
+    if (!e.jugadores_count && !window.confirm(`"${e.nombre}" no tiene nómina guardada. Se juega sin jugadores: las jugadas se cargan al equipo con «Acciones Local/Visita». ¿Usarlo así?`)) return;
+    onUsar(e.id);
   };
-
   return (
     <div className="modal-fondo" onClick={onCerrar}>
-      <div className={`modal-caja mv-modal-elegir-equipo ${creando ? '' : 'sn-modal'}`} onClick={(e) => e.stopPropagation()}>
-        {error && <p className="mensaje-error">{error}</p>}
-
-        {!creando ? (
-          <>
-            <div className="sn-modal-cabeza">
-              <h3>Elegir nómina guardada</h3>
-              <button type="button" className="sn-cerrar" onClick={onCerrar} title="Cerrar">✕</button>
-            </div>
-            <SelectorNomina equipos={disponibles} onElegir={(e) => onUsar(e.id)} />
-
-            <button type="button" className="btn-secundario" style={{ width: '100%', marginTop: 12 }} onClick={() => setCreando(true)}>
-              + Crear equipo nuevo
-            </button>
-          </>
-        ) : !equipoNuevo ? (
-          <>
-            <h3>Crear equipo nuevo</h3>
-            <form className="fila-form" style={{ flexWrap: 'wrap' }} onSubmit={crearEquipoNuevo}>
-              <input placeholder="Nombre del equipo" value={nombreNuevo} onChange={(ev) => setNombreNuevo(ev.target.value)} style={{ flex: 1, minWidth: 160 }} autoFocus />
-              <input placeholder="Categoría (ej. Sub-15)" value={categoriaNueva} onChange={(ev) => setCategoriaNueva(ev.target.value)} style={{ maxWidth: 150 }} />
-              <select value={ramaNueva} onChange={(ev) => setRamaNueva(ev.target.value)} style={{ maxWidth: 150 }}>
-                <option value="">Rama (opcional)</option>
-                <option value="femenino">Femenino</option>
-                <option value="masculino">Masculino</option>
-              </select>
-              <button className="btn-secundario" type="submit" disabled={guardandoNuevo}>{guardandoNuevo ? 'Creando…' : 'Crear'}</button>
-            </form>
-            <button type="button" className="btn-link" onClick={() => setCreando(false)}>← Volver a buscar</button>
-          </>
-        ) : (
-          <>
-            {/* EquipoRoster ya trae su propio <h3>{equipo.nombre}</h3> —
-                acá no hace falta otro título repitiendo lo mismo arriba. */}
-            <EquipoRoster
-              equipo={equipoNuevo}
-              roster={rosterNuevo}
-              seleccionable={false}
-              onJugadorAgregado={(j) => setRosterNuevo((r) => [...r, j])}
-              permitirEliminar
-              onJugadorEliminado={(id) => setRosterNuevo((r) => r.filter((x) => x.id !== id))}
-              permitirEditar
-              onJugadorEditado={(actualizado) => setRosterNuevo((r) => r.map((x) => (x.id === actualizado.id ? actualizado : x)))}
-            />
-            <button
-              type="button"
-              className="btn-primario"
-              style={{ width: '100%', marginTop: 12 }}
-              disabled={rosterNuevo.length === 0}
-              onClick={() => onUsar(equipoNuevo.id)}
-            >
-              Usar esta nómina para el partido
-            </button>
-          </>
-        )}
-
-        <button className="btn-link" style={{ marginTop: 10 }} onClick={onCerrar}>Cerrar</button>
+      <div className="modal-caja mv-modal-elegir-equipo sn-modal" onClick={(e) => e.stopPropagation()}>
+        <div className="sn-modal-cabeza">
+          <h3>Elegir nómina guardada</h3>
+          <button type="button" className="sn-cerrar" onClick={onCerrar} title="Cerrar">✕</button>
+        </div>
+        <SelectorNomina equipos={disponibles} onElegir={elegir} />
+        <button type="button" className="btn-secundario" style={{ width: '100%', marginTop: 12 }} onClick={() => onUsar(null)}>
+          ＋ Nómina rápida nueva (no se guarda en Equipos)
+        </button>
       </div>
     </div>
   );

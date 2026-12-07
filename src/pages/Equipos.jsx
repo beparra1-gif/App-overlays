@@ -317,6 +317,8 @@ export default function Equipos() {
   const [exito, setExito] = useState('');
   const [busqueda, setBusqueda] = useState('');
   const [equipoAbierto, setEquipoAbierto] = useState(null);
+  // Club abierto (clave = nombre en minúsculas): muestra sus categorías y la nómina de cada una.
+  const [clubAbierto, setClubAbierto] = useState(null);
   // null = sin ventana · 'nuevo' = crear · objeto = editar ese equipo
   const [editando, setEditando] = useState(null);
 
@@ -373,22 +375,32 @@ export default function Equipos() {
 
   const agregarLogoALista = (logo) => setLogos((prev) => [logo, ...prev]);
 
-  // Una sola grilla: por nombre (un club con varias categorías/ramas queda
-  // junto), después rama y categoría. La búsqueda mira nombre, categoría y código.
+  // Un club = todos los equipos con el mismo nombre (una fila por categoría/rama, cada una con
+  // su nómina). La búsqueda mira nombre, categoría y código.
   const ORDEN_RAMA = { femenino: 0, masculino: 1 };
   const texto = busqueda.trim().toLowerCase();
-  const visibles = equipos
-    .filter((eq) => !eq.borrador)
-    .filter((eq) => !texto || [eq.nombre, eq.categoria, eq.codigo, eq.rama].some((v) => (v || '').toLowerCase().includes(texto)))
-    .sort((a, b) => a.nombre.localeCompare(b.nombre) || ((ORDEN_RAMA[a.rama] ?? 2) - (ORDEN_RAMA[b.rama] ?? 2)) || (a.categoria || '').localeCompare(b.categoria || ''));
-  const total = equipos.filter((eq) => !eq.borrador).length;
+  const guardados = equipos.filter((eq) => !eq.borrador);
+  const clubes = [];
+  for (const eq of [...guardados].sort((a, b) => a.nombre.localeCompare(b.nombre) || ((ORDEN_RAMA[a.rama] ?? 2) - (ORDEN_RAMA[b.rama] ?? 2)) || (a.categoria || '').localeCompare(b.categoria || ''))) {
+    const clave = eq.nombre.trim().toLowerCase();
+    const club = clubes.find((c) => c.clave === clave);
+    if (club) club.equipos.push(eq);
+    else clubes.push({ clave, nombre: eq.nombre, equipos: [eq] });
+  }
+  const visibles = clubes.filter((c) => !texto || c.equipos.some((eq) => [eq.nombre, eq.categoria, eq.codigo, eq.rama].some((v) => (v || '').toLowerCase().includes(texto))));
+  const total = clubes.length;
+  const conNomina = clubes.filter((c) => c.equipos.some((eq) => eq.jugadores_count > 0)).length;
+  const etiquetaCategoria = (eq) => [eq.categoria || 'Sin categoría', eq.rama === 'femenino' ? 'Femenino' : eq.rama === 'masculino' ? 'Masculino' : null].filter(Boolean).join(' · ');
+  const club = clubAbierto && clubes.find((c) => c.clave === clubAbierto);
 
   return (
     <div className="pagina">
       <div className="equipos-cabecera">
         <div>
           <h1>Equipos</h1>
-          <p className="texto-tenue" style={{ margin: 0 }}>{total} equipo{total === 1 ? '' : 's'} · nombre, colores, escudo, categoría y nómina de cada uno.</p>
+          <p className="texto-tenue" style={{ margin: 0 }}>
+            {total} club{total === 1 ? '' : 'es'} · {conNomina} con nómina guardada. Tocá uno para ver sus categorías y nóminas.
+          </p>
         </div>
         <div className="equipos-cabecera-acciones">
           {total > 0 && <input type="search" placeholder="🔍 Buscar equipo, categoría o código…" value={busqueda} onChange={(e) => setBusqueda(e.target.value)} />}
@@ -400,32 +412,31 @@ export default function Equipos() {
 
       {visibles.length > 0 && (
           <div className="grilla-tarjetas">
-            {visibles.map((eq) => (
-              <div className="tarjeta tarjeta-equipo" key={eq.id} style={{ '--color-equipo': eq.color }}>
-                <div className="tarjeta-equipo-cabeza">
-                  {eq.logo_url
-                    ? <img src={eq.logo_url} alt="" />
-                    : <span className="equipo-previa-sigla">{(eq.codigo || eq.nombre).slice(0, 3).toUpperCase()}</span>}
-                  <div className="tarjeta-equipo-titulo">
-                    <strong title={eq.nombre}>{eq.nombre}</strong>
-                    <span className="tarjeta-equipo-chips">
-                      {eq.categoria && <span className="chip-dato">{eq.categoria}</span>}
-                      {eq.rama && <span className="chip-dato">{eq.rama === 'femenino' ? 'Femenino' : 'Masculino'}</span>}
-                      {eq.codigo && <span className="chip-dato" title="Código corto para los tableros">{eq.codigo}</span>}
-                      {eq.en_uso && <span className="chip-en-uso" title="Es el equipo que un diseño tiene puesto ahora mismo">● En uso</span>}
-                    </span>
+            {visibles.map((c) => {
+              const principal = c.equipos.find((eq) => eq.logo_url) || c.equipos[0];
+              const nominas = c.equipos.filter((eq) => eq.jugadores_count > 0);
+              return (
+                <button type="button" className="tarjeta tarjeta-equipo tarjeta-club" key={c.clave} style={{ '--color-equipo': principal.color, textAlign: 'left', cursor: 'pointer' }} onClick={() => setClubAbierto(c.clave)}>
+                  <div className="tarjeta-equipo-cabeza">
+                    {principal.logo_url
+                      ? <img src={principal.logo_url} alt="" />
+                      : <span className="equipo-previa-sigla">{(principal.codigo || c.nombre).slice(0, 3).toUpperCase()}</span>}
+                    <div className="tarjeta-equipo-titulo">
+                      <strong title={c.nombre}>{c.nombre}</strong>
+                      <span className="tarjeta-equipo-chips">
+                        {nominas.length > 0
+                          ? <span className="chip-en-uso" title="Tiene nóminas guardadas">📋 {nominas.length} nómina{nominas.length === 1 ? '' : 's'}</span>
+                          : <span className="chip-dato">Sin nómina guardada</span>}
+                        {c.equipos.some((eq) => eq.en_uso) && <span className="chip-en-uso" title="Lo tiene puesto ahora un diseño">● En uso</span>}
+                      </span>
+                    </div>
                   </div>
-                </div>
-                <p className="texto-tenue" style={{ margin: 0 }}>👥 {eq.jugadores_count} jugador{Number(eq.jugadores_count) === 1 ? '' : 'es'}</p>
-                <div className="tarjeta-acciones">
-                  <button className="btn-secundario btn-chico" onClick={() => setEquipoAbierto(eq)}>👥 Nómina</button>
-                  <button className="btn-secundario btn-chico" onClick={() => setEditando(eq)}>✎ Editar</button>
-                  {eq.en_uso
-                    ? <span className="texto-tenue" style={{ fontSize: 12 }} title="No se puede borrar mientras un diseño lo tenga en uso">En uso: no se puede borrar</span>
-                    : <button className="btn-link btn-peligro-link" onClick={() => eliminar(eq)}>🗑 Eliminar</button>}
-                </div>
-              </div>
-            ))}
+                  <p className="texto-tenue" style={{ margin: 0, fontSize: 13 }}>
+                    {c.equipos.map((eq) => `${etiquetaCategoria(eq)} (${eq.jugadores_count})`).join(' · ')}
+                  </p>
+                </button>
+              );
+            })}
           </div>
       )}
       {total === 0 && (
@@ -436,6 +447,24 @@ export default function Equipos() {
       )}
       {total > 0 && visibles.length === 0 && <p className="texto-tenue">Ningún equipo coincide con "{busqueda}".</p>}
 
+      {club && !editando && !equipoAbierto && (
+        <Dialogo titulo={`${club.nombre} · categorías y nóminas`} onCerrar={() => setClubAbierto(null)} ancho={640}>
+          <ul className="lista-categorias-club" style={{ listStyle: 'none', padding: 0, margin: 0, display: 'grid', gap: 8 }}>
+            {club.equipos.map((eq) => (
+              <li key={eq.id} className="tarjeta" style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap', padding: '10px 12px' }}>
+                <span className="chip-color" style={{ background: eq.color }} />
+                <strong style={{ flex: '1 1 160px' }}>{etiquetaCategoria(eq)}</strong>
+                <span className="texto-tenue">{eq.jugadores_count > 0 ? `👥 ${eq.jugadores_count} jugador${eq.jugadores_count === 1 ? '' : 'es'}` : 'Sin nómina'}</span>
+                <button className="btn-secundario btn-chico" onClick={() => setEquipoAbierto(eq)}>👥 Nómina</button>
+                <button className="btn-secundario btn-chico" onClick={() => setEditando(eq)}>✎ Editar</button>
+                {eq.en_uso
+                  ? <span className="texto-tenue" style={{ fontSize: 12 }} title="No se puede borrar mientras un diseño lo tenga en uso">En uso</span>
+                  : <button className="btn-link btn-peligro-link" onClick={() => eliminar(eq)}>🗑 Eliminar</button>}
+              </li>
+            ))}
+          </ul>
+        </Dialogo>
+      )}
       {editando && (
         <Dialogo titulo={editando === 'nuevo' ? 'Nuevo equipo' : `Editar ${editando.nombre}`} onCerrar={() => setEditando(null)}>
           <FormularioEquipo

@@ -1,5 +1,6 @@
 import { useRef, useState } from 'react';
 import { api, urlFotoJugador } from '../api/client';
+import { parsearListaNomina } from '../pages/listaNomina';
 
 const MAX_QUINTETO = 5;
 const MAX_FIBA = 12;
@@ -74,6 +75,10 @@ export default function EquipoRoster({
   const [nombreJugador, setNombreJugador] = useState('');
   // En la Mesa (con partidoId) lo nuevo es "solo este partido" por defecto: no toca el equipo guardado.
   const [soloEstePartido, setSoloEstePartido] = useState(Boolean(partidoId));
+  // Nómina rápida de la Mesa (borrador): todo es "solo este partido" hasta que se guarde a propósito.
+  const siempreTemporal = Boolean(partidoId && equipo.borrador);
+  const [listaPegada, setListaPegada] = useState(null);
+  const [agregandoLista, setAgregandoLista] = useState(false);
   const [forzarMasDeDoce, setForzarMasDeDoce] = useState(false);
   // Si ya arranca con más seleccionados que el tope (p. ej. convocados
   // precargado con el plantel completo, ver ModalConvocados en Mesa.jsx),
@@ -147,17 +152,49 @@ export default function EquipoRoster({
     if (!nombreJugador.trim() && !dorsal.trim()) return setError('Poné al menos el dorsal o el nombre del jugador');
     try {
       const datos = { nombre: nombreJugador.trim(), dorsal: dorsal || null };
-      if (partidoId && soloEstePartido) { datos.temporal = true; datos.partido_id = partidoId; }
-      const jugador = onAgregarJugador
-        ? await onAgregarJugador(datos)
-        : (await api.crearJugador(equipo.id, datos)).jugador;
-      onJugadorAgregado(jugador);
+      onJugadorAgregado(await crear(datos));
       setDorsal('');
       setSoloEstePartido(Boolean(partidoId));
       setNombreJugador('');
     } catch (err) {
       setError(err.message);
     }
+  };
+
+  const crear = async (datos) => {
+    if (partidoId && (soloEstePartido || siempreTemporal)) { datos.temporal = true; datos.partido_id = partidoId; }
+    return onAgregarJugador ? onAgregarJugador(datos) : (await api.crearJugador(equipo.id, datos)).jugador;
+  };
+
+  // Lista pegada ("15 Martina Parra", una por línea): se cargan en orden, de a una.
+  const filasPegadas = listaPegada ? parsearListaNomina(listaPegada).filter((f) => f.dorsal || f.nombre) : [];
+  const agregarLista = async () => {
+    if (filasPegadas.length === 0) return setError('Pegá al menos una línea, por ejemplo: 15 Martina Parra');
+    if (roster.length + filasPegadas.length > MAX_FIBA && !forzarMasDeDoce
+      && !window.confirm(`Quedarían ${roster.length + filasPegadas.length} jugadores (norma FIBA: 12). ¿Cargarlos igual?`)) return;
+    setError('');
+    setAgregandoLista(true);
+    let cargados = 0;
+    try {
+      for (const fila of filasPegadas) {
+        onJugadorAgregado(await crear({ nombre: fila.nombre, dorsal: fila.dorsal }));
+        cargados += 1;
+      }
+      if (roster.length + cargados > MAX_FIBA) setForzarMasDeDoce(true);
+      setListaPegada(null);
+    } catch (err) {
+      setError(`Se cargaron ${cargados} de ${filasPegadas.length}: ${err.message}`);
+      setListaPegada(filasPegadas.slice(cargados).map((f) => [f.dorsal, f.nombre].filter(Boolean).join(' ')).join('\n'));
+    } finally {
+      setAgregandoLista(false);
+    }
+  };
+  // Pegar varias líneas en el campo de dorsal o nombre abre la carga de lista con ese texto.
+  const alPegar = (e) => {
+    const texto = e.clipboardData?.getData('text') || '';
+    if (!/\n/.test(texto.trim())) return;
+    e.preventDefault();
+    setListaPegada(texto);
   };
 
   const eliminarJugador = async (jugador) => {
@@ -333,17 +370,45 @@ export default function EquipoRoster({
             Norma FIBA: 12 jugadores por partido. <button type="button" className="btn-link" onClick={() => setForzarMasDeDoce(true)}>Agregar igual</button>
           </div>
         ) : (
+          <>
           <form className="fila-form" onSubmit={agregarJugador} style={{ flexWrap: 'wrap' }}>
-            <input placeholder="Dorsal" value={dorsal} onChange={(e) => setDorsal(e.target.value)} style={{ width: 80 }} />
-            <input placeholder="Nombre del jugador (opcional)" value={nombreJugador} onChange={(e) => setNombreJugador(e.target.value)} />
+            <input placeholder="Dorsal" value={dorsal} onChange={(e) => setDorsal(e.target.value)} onPaste={alPegar} style={{ width: 80 }} />
+            <input placeholder="Nombre del jugador (opcional)" value={nombreJugador} onChange={(e) => setNombreJugador(e.target.value)} onPaste={alPegar} />
             <button className="btn-secundario" type="submit">+ Agregar</button>
-            {partidoId && (
+            {listaPegada === null && (
+              <button type="button" className="btn-secundario" onClick={() => setListaPegada('')} title="Pegá una lista: una jugadora por línea, con el dorsal adelante">📋 Pegar lista</button>
+            )}
+            {partidoId && !siempreTemporal && (
               <label className="texto-tenue" style={{ display: 'flex', alignItems: 'center', gap: 4, fontSize: 12, width: '100%' }} title="No queda en el plantel del equipo — se usa una sola vez, solo en este partido.">
                 <input type="checkbox" checked={soloEstePartido} onChange={(e) => setSoloEstePartido(e.target.checked)} />
                 Solo para este partido (no lo guardes en el equipo)
               </label>
             )}
           </form>
+          {listaPegada !== null && (
+            <div className="lista-pegada">
+              <textarea
+                rows={6}
+                autoFocus
+                value={listaPegada}
+                onChange={(e) => setListaPegada(e.target.value)}
+                placeholder={'Una por línea, por ejemplo:\n15 Martina Parra\n8 Renata Bravo\n6 Fernanda Correa'}
+                style={{ width: '100%', fontFamily: 'inherit' }}
+              />
+              {filasPegadas.length > 0 && (
+                <p className="texto-tenue" style={{ fontSize: 12, margin: '4px 0' }}>
+                  {filasPegadas.length} jugador{filasPegadas.length === 1 ? '' : 'es'}: {filasPegadas.slice(0, 4).map((f) => `${f.dorsal ? `#${f.dorsal} ` : ''}${f.nombre}`.trim()).join(' · ')}{filasPegadas.length > 4 ? ' …' : ''}
+                </p>
+              )}
+              <div className="fila-form" style={{ margin: 0 }}>
+                <button type="button" className="btn-primario" disabled={agregandoLista || filasPegadas.length === 0} onClick={agregarLista}>
+                  {agregandoLista ? 'Cargando…' : `+ Agregar ${filasPegadas.length || ''} de la lista`}
+                </button>
+                <button type="button" className="btn-link" onClick={() => setListaPegada(null)}>Cancelar</button>
+              </div>
+            </div>
+          )}
+          </>
         )
       )}
     </div>

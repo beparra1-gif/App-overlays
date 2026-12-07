@@ -114,13 +114,21 @@ export default function Partidos() {
   };
 
   const eliminarPartido = async (id) => {
-    if (!window.confirm('¿Eliminar este partido? Se pierde el marcador, la nómina de invitados y todas las jugadas anotadas. Esta acción no se puede deshacer.')) return;
+    if (!window.confirm('¿Eliminar este partido? Se pierde el marcador, la nómina rápida y todas las jugadas anotadas (si lo guardaste, la copia en "Guardados" sigue). Esta acción no se puede deshacer.')) return;
+    setError('');
     try {
       await api.eliminarPartido(id);
-      setPartidos((prev) => prev.filter((x) => x.id !== id));
     } catch (err) {
-      setError(err.message);
+      // En uso como tablero de un diseño: se avisa qué pasa y se deja borrarlo igual.
+      if (err.status !== 409) return setError(err.message);
+      if (!window.confirm(`${err.message}\n\n¿Eliminarlo igual? El diseño arma un partido nuevo con OTRO enlace de OBS la próxima vez que abras "Juego en vivo".`)) return;
+      try {
+        await api.eliminarPartido(id, { forzar: true });
+      } catch (err2) {
+        return setError(err2.message);
+      }
     }
+    setPartidos((prev) => prev.filter((x) => x.id !== id));
   };
 
   const eliminarArchivado = async (id) => {
@@ -137,9 +145,8 @@ export default function Partidos() {
     <div className="pagina">
       <h1>Partidos</h1>
       <p className="texto-tenue">
-        Estadísticas completas de cada partido, jugador por jugador. Incluye el que tengas en curso ahora y los que se guardaron solos
-        al apretar "Reiniciar Partido" en la Mesa de control (arrancar el siguiente con el mismo enlace de OBS no borra las estadísticas
-        del anterior — quedan acá).
+        Estadísticas completas de cada partido, jugador por jugador. Arriba, los tableros en curso; abajo, solo los partidos que
+        elegiste guardar al finalizarlos (o antes de reiniciar) en la Mesa de control. Podés eliminar cualquiera.
       </p>
       {error && <p className="mensaje-error">{error}</p>}
       <div className="fila-form" style={{ margin: '12px 0 0' }}>
@@ -179,11 +186,11 @@ export default function Partidos() {
         </div>
       )}
 
-      <h2 style={{ marginTop: 32 }}>Guardados (reiniciados para jugar el siguiente)</h2>
+      <h2 style={{ marginTop: 32 }}>Guardados</h2>
       {archivados === null ? (
         <p className="texto-tenue">Cargando…</p>
       ) : archivados.length === 0 ? (
-        <p className="texto-tenue">Todavía no hay ninguno — aparecen acá solos cuando reiniciás un partido que ya tenía jugadas anotadas.</p>
+        <p className="texto-tenue">Todavía no guardaste ninguno — al finalizar un partido en la Mesa te pregunta si querés guardarlo.</p>
       ) : archivadosVisibles.length === 0 ? (
         <p className="texto-tenue">Ningún partido guardado coincide con "{busqueda}".</p>
       ) : (

@@ -40,6 +40,9 @@ import {
   detenerPosesionEnCero,
   relojPosesionActual,
   asignarAnotacion,
+  ubicacionValida,
+  cerrarActa,
+  desbloquearActa,
 } from './estadoPartido.js';
 import { cargarEscenaConDiseno } from './escenas.js';
 import { describirJugada } from './jugadas.js';
@@ -422,14 +425,31 @@ export function registrarSocketPartidos(io) {
           return;
         }
 
+        // Acta cerrada y firmada: la planilla queda de solo lectura hasta desbloquearla.
+        if (partido.acta?.cerrada && tipo !== 'ACTA_DESBLOQUEAR') throw new Error('El acta está cerrada y firmada: desbloqueá la planilla para corregir');
+
         let actualizado;
         let jugadorEntraId = null;
         switch (tipo) {
+          case 'ACTA_CERRAR': {
+            if (rol === 'lector') throw new Error('Acción no permitida');
+            let base = partido;
+            if (partido.reloj_corriendo) {
+              base = await pausarReloj(partido);
+              partidosConRelojActivo.delete(partido.id);
+            }
+            actualizado = await cerrarActa(base, payload);
+            break;
+          }
+          case 'ACTA_DESBLOQUEAR':
+            if (rol === 'lector') throw new Error('Acción no permitida');
+            actualizado = await desbloquearActa(partido);
+            break;
           case 'PUNTO': {
             if (!EQUIPOS_VALIDOS.includes(payload.equipo)) throw new Error('Equipo inválido');
             const puntos = Number(payload.puntos);
             if (![1, 2, 3].includes(puntos)) throw new Error('Puntos inválidos');
-            actualizado = await registrarPunto(partido, { equipo: payload.equipo, jugadorId: payload.jugadorId || null, puntos }, { sumarMarcador });
+            actualizado = await registrarPunto(partido, { equipo: payload.equipo, jugadorId: payload.jugadorId || null, puntos, ubicacion: puntos > 1 ? ubicacionValida(payload.ubicacion) : null }, { sumarMarcador });
             break;
           }
           case 'PUNTOS_CORREGIR': {
@@ -486,7 +506,7 @@ export function registrarSocketPartidos(io) {
             if (!EQUIPOS_VALIDOS.includes(payload.equipo)) throw new Error('Equipo inválido');
             const registrar = { REBOTE: registrarRebote, ASISTENCIA: registrarAsistencia, ROBO: registrarRobo, PERDIDA: registrarPerdida, TAPON: registrarTapon, TIRO_FALLADO: registrarTiroFallado }[tipo];
             if (tipo === 'TIRO_FALLADO') payload.puntos = Number(payload.puntos) === 3 ? 3 : 2;
-            actualizado = await registrar(partido, { equipo: payload.equipo, jugadorId: payload.jugadorId || null, tipoRebote: payload.tipoRebote, puntos: payload.puntos });
+            actualizado = await registrar(partido, { equipo: payload.equipo, jugadorId: payload.jugadorId || null, tipoRebote: payload.tipoRebote, puntos: payload.puntos, ubicacion: tipo === 'TIRO_FALLADO' ? ubicacionValida(payload.ubicacion) : null });
             break;
           }
           case 'SUSTITUCION': {

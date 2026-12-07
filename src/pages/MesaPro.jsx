@@ -1,6 +1,7 @@
-import { useState } from 'react';
+import { useLayoutEffect, useRef, useState } from 'react';
 import { useRelojPosesion, formatearPosesion, contrasteTexto } from '../marcadores/utils';
 import { RelojLectura, etiquetaPeriodo } from './mesaPiezas';
+import { SelectorCancha } from './cancha2dVista';
 import './mesaPro.css';
 
 // Mesa "Pro": filas de jugadores a los costados y una botonera grande al
@@ -109,19 +110,48 @@ function ColumnaEquipo({ lado, equipo, enCancha, banca, sinNomina, seleccion, on
 function Posesion({ partido, onFijar }) {
   const p = useRelojPosesion(partido);
   return (
-    <>
-      <span className={`mp-24 ${p < 5 ? 'alerta' : ''}`}><small>24S</small>{formatearPosesion(p)}</span>
-      <button type="button" className="mp-redondo" onClick={() => onFijar(24)}>24s</button>
-      <button type="button" className="mp-redondo azul" onClick={() => onFijar(14)}>14s</button>
-    </>
+    <div className="mp-posesion-grupo">
+      <span className={`mp-24 ${p < 5 ? 'alerta' : ''}`}><small>POSESIÓN</small>{formatearPosesion(p)}</span>
+      <button type="button" className="mp-redondo" onClick={() => onFijar(24)} title="Reiniciar posesión a 24">24</button>
+      <button type="button" className="mp-redondo azul" onClick={() => onFijar(14)} title="Reiniciar posesión a 14">14</button>
+    </div>
   );
+}
+
+// En pantalla completa la mesa ocupa justo el alto visible (sin scroll): se mide desde donde
+// empieza hasta el borde de abajo, en cada cambio de tamaño o de orientación.
+function useAltoVisible() {
+  const ref = useRef(null);
+  useLayoutEffect(() => {
+    const ajustar = () => {
+      const el = ref.current;
+      if (!el) return;
+      const enPantalla = el.closest('.mv-pantalla-completa');
+      if (!enPantalla) { el.style.removeProperty('--mp-alto'); return; }
+      const arriba = el.getBoundingClientRect().top - enPantalla.getBoundingClientRect().top + enPantalla.scrollTop;
+      el.style.setProperty('--mp-alto', `${Math.max(420, enPantalla.clientHeight - arriba - 8)}px`);
+    };
+    ajustar();
+    const obs = new ResizeObserver(ajustar);
+    obs.observe(document.documentElement);
+    const raiz = ref.current?.parentElement;
+    if (raiz) obs.observe(raiz);
+    window.addEventListener('orientationchange', ajustar);
+    return () => { obs.disconnect(); window.removeEventListener('orientationchange', ajustar); };
+  }, []);
+  return ref;
 }
 
 export default function MesaPro({
   partido, enCancha, banca, rosterJuego, equipoActivo, jugadorSeleccionadoId, setEquipoActivo, setJugadorSeleccionadoId,
-  emitirAccion, setAccionPendiente, solicitarTimeout, setModalQuinteto, setModalConvocados, abrirNomina, bocinaActiva, jugadas, deshacer, describirUltima,
+  emitirAccion, setAccionPendiente, solicitarTimeout, setModalQuinteto, setModalConvocados, abrirNomina, bocinaActiva, jugadas, deshacer, describirUltima, onResumen,
 }) {
   const [colectivo, setColectivo] = useState(false);
+  const wrapRef = useAltoVisible();
+  // Cancha 2D: al anotar o fallar un tiro de campo se pide desde dónde fue.
+  const [cancha2d, setCancha2d] = useState(() => { try { return localStorage.getItem('mesa_cancha2d') === 'si'; } catch { return false; } });
+  const alternarCancha2d = () => setCancha2d((v) => { try { localStorage.setItem('mesa_cancha2d', v ? 'no' : 'si'); } catch { /* opcional */ } return !v; });
+  const [tiroPendiente, setTiroPendiente] = useState(null);
   const seleccion = { equipo: equipoActivo, jugadorId: jugadorSeleccionadoId, colectivo };
   const sinNomina = (lado) => rosterJuego[lado].length === 0;
   const hayDestino = colectivo || jugadorSeleccionadoId != null || sinNomina(equipoActivo);
@@ -144,7 +174,9 @@ export default function MesaPro({
   const accion = (tipo, extra = {}) => {
     if (!hayDestino) return;
     const jugadorId = colectivo ? null : jugadorSeleccionadoId;
+    const esTiroDeCampo = (tipo === 'PUNTO' && extra.puntos > 1) || tipo === 'TIRO_FALLADO';
     if (tipo === 'TIRO_LIBRE') setAccionPendiente({ tipo, equipo: equipoActivo, jugadorId });
+    else if (cancha2d && esTiroDeCampo) setTiroPendiente({ tipo, payload: { equipo: equipoActivo, jugadorId, ...extra }, jugador: jugadorSel, equipo: equipoSel });
     else emitirAccion(tipo, { equipo: equipoActivo, jugadorId, ...extra });
     limpiar();
   };
@@ -173,29 +205,45 @@ export default function MesaPro({
     />
   );
 
+  const textoTiro = (t) => `${t.tipo === 'PUNTO' ? `+${t.payload.puntos}` : `${t.payload.puntos}P fallado`} · ${t.jugador ? `#${t.jugador.dorsal ?? '–'} ${t.jugador.nombre}` : t.equipo.nombre}`;
+
   return (
-    <div className="mp-wrap">
-      <div className="mp-col-lado">
+    <div className="mp-wrap" ref={wrapRef}>
+      {tiroPendiente && (
+        <SelectorCancha
+          titulo={textoTiro(tiroPendiente)}
+          puntos={tiroPendiente.payload.puntos}
+          color={tiroPendiente.equipo.color}
+          onElegir={(ubicacion) => { emitirAccion(tiroPendiente.tipo, { ...tiroPendiente.payload, ubicacion }); setTiroPendiente(null); }}
+          onOmitir={() => { emitirAccion(tiroPendiente.tipo, tiroPendiente.payload); setTiroPendiente(null); }}
+        />
+      )}
+      <div className="mp-col-lado mp-zona-local">
         <CabezaEquipo lado="local" equipo={partido.equipoLocal} pts={partido.ptsLocal} faltasPeriodo={partido.faltasPeriodoLocal} bonus={Boolean(partido.bonusLocal)} timeouts={partido.timeoutsLocal} posesion={partido.posesion} periodo={partido.periodo} />
         {columna('local')}
       </div>
 
       <div className="mp-centro">
         <div className="mp-reloj-card">
-          <div className="mp-reloj-fila">
+          <div className="mp-reloj-pantalla">
+            <button type="button" className="mp-ajuste" onClick={() => emitirAccion('RELOJ_AJUSTAR', { segundos: -1 })} title="Restar un segundo" aria-label="Restar un segundo">−1s</button>
             <button type="button" className="mp-reloj" onClick={cambiarReloj} title="Tocá para corregir el reloj">
+              <small>{etiquetaPeriodo(partido.periodo)}</small>
               <RelojLectura partido={partido} bocinaActiva={bocinaActiva} />
             </button>
+            <button type="button" className="mp-ajuste" onClick={() => emitirAccion('RELOJ_AJUSTAR', { segundos: 1 })} title="Sumar un segundo" aria-label="Sumar un segundo">+1s</button>
+          </div>
+          <div className="mp-reloj-fila">
             {partido.relojCorriendo
               ? <button type="button" className="mp-iniciar pausa" onClick={() => emitirAccion('RELOJ_PAUSAR')}>⏸ PAUSAR</button>
               : <button type="button" className="mp-iniciar" onClick={() => emitirAccion('RELOJ_INICIAR')}>▶ INICIAR</button>}
             <Posesion partido={partido} onFijar={(segundos) => emitirAccion('POSESION_FIJAR', { segundos })} />
           </div>
-          <div className="mp-reloj-fila mp-periodos">
-            <button type="button" className="mp-mini" onClick={() => emitirAccion('RELOJ_AJUSTAR', { segundos: -1 })} title="Restar un segundo">−1s</button>
-            <button type="button" className="mp-mini" onClick={() => emitirAccion('RELOJ_AJUSTAR', { segundos: 1 })} title="Sumar un segundo">+1s</button>
-            <button type="button" className="mp-mini" onClick={() => emitirAccion('POSESION_TOGGLE')} title="Cambiar flecha de posesión">◂L V▸</button>
-            <span className="mp-sep" />
+          <div className="mp-herramientas">
+            <button type="button" className="mp-mini" onClick={() => emitirAccion('POSESION_TOGGLE')} title="Cambiar flecha de posesión alterna">◂ L · V ▸ Flecha</button>
+            <button type="button" className={`mp-mini ${cancha2d ? 'activo' : ''}`} onClick={alternarCancha2d} aria-pressed={cancha2d} title="Marcar en la cancha desde dónde fue cada tiro">📍 Cancha 2D {cancha2d ? 'ON' : 'OFF'}</button>
+          </div>
+          <div className="mp-periodos">
             {[1, 2, 3, 4].map((p) => (
               <button key={p} type="button" className={`mp-periodo ${partido.periodo === p ? 'activo' : ''}`} onClick={() => emitirAccion('PERIODO_FIJAR', { periodo: p })}>{p}Q</button>
             ))}
@@ -248,11 +296,11 @@ export default function MesaPro({
           <button type="button" className="mp-deshacer" disabled={!partido.ultimaJugada} onClick={deshacer}>
             ↶ {partido.ultimaJugada ? `Deshacer: ${describirUltima(partido.ultimaJugada)}` : 'Nada para deshacer'}
           </button>
-          <span className="mp-jugadas">{jugadas.length} jugadas</span>
+          <button type="button" className="mp-jugadas" onClick={onResumen} title="Resumen, estadísticas, mapa de tiros y acta">📋 Resumen y acta · {jugadas.length}</button>
         </div>
       </div>
 
-      <div className="mp-col-lado">
+      <div className="mp-col-lado mp-zona-visita">
         <CabezaEquipo lado="visita" equipo={partido.equipoVisita} pts={partido.ptsVisita} faltasPeriodo={partido.faltasPeriodoVisita} bonus={Boolean(partido.bonusVisita)} timeouts={partido.timeoutsVisita} posesion={partido.posesion} periodo={partido.periodo} />
         {columna('visita')}
       </div>
