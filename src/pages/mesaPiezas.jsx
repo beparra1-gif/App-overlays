@@ -21,16 +21,8 @@ import { MapaTiros } from './cancha2dVista';
 // Paletas de color de la mesa (solo se ven en la Mesa, no salen al aire).
 export const TEMAS_MESA = [
   { id: 'original', etiqueta: 'Original' },
-  { id: 'medianoche', etiqueta: 'Medianoche' },
-  { id: 'duela', etiqueta: 'Duela (madera)' },
+  { id: 'carbon', etiqueta: 'Carbón rojo' },
   { id: 'neon', etiqueta: 'Neón' },
-  { id: 'esmeralda', etiqueta: 'Esmeralda' },
-  { id: 'carbon', etiqueta: 'Carbón y rojo' },
-  // Estilos con materiales propios: además del color cambian botones, reloj y letra.
-  { id: 'oldschool', etiqueta: 'Old school' },
-  { id: 'metalico', etiqueta: 'Metálico' },
-  { id: 'vintage', etiqueta: 'Vintage' },
-  { id: 'pizarra', etiqueta: 'Pizarra' },
 ];
 export const TIPOS_MESA = [
   { id: 'clasica', etiqueta: 'Clásica' },
@@ -45,6 +37,15 @@ export const MODOS_TABLET = [
   { id: 'reloj', etiqueta: 'Solo reloj', ayuda: 'Reloj, período, posesión y tiempos muertos — sin jugadores' },
   { id: 'estadisticas', etiqueta: 'Solo jugadas', ayuda: 'Jugadores y estadísticas — el reloj se ve pero no se toca' },
 ];
+
+// Qué bloques de botones se muestran en TODAS las mesas (Configuración → "Botones en pantalla").
+export const SECCIONES_MESA = [
+  { id: 'faltaBanca', etiqueta: 'Falta DT / Banca' },
+  { id: 'faltasDetalle', etiqueta: 'Detalle de falta (técnica, antideportiva, descalificante)' },
+  { id: 'tiempos', etiqueta: 'Tiempo local / tiempo visita' },
+  { id: 'estadisticas', etiqueta: 'Estadísticas (rebotes, asistencia, robo, tapón, pérdida, tiros fallados)' },
+];
+export const SECCIONES_POR_DEFECTO = Object.fromEntries(SECCIONES_MESA.map((x) => [x.id, true]));
 
 export const TIPOS_FALTA = [
   { id: 'personal', etiqueta: 'Personal' },
@@ -289,7 +290,7 @@ export function ModalElegirEquipo({ equipos, excluirIds, onUsar, onCerrar }) {
     <div className="modal-fondo" onClick={onCerrar}>
       <div className="modal-caja mv-modal-elegir-equipo sn-modal" onClick={(e) => e.stopPropagation()}>
         <div className="sn-modal-cabeza">
-          <h3>Elegir nómina guardada</h3>
+          <h3>Elegir equipo</h3>
           <button type="button" className="sn-cerrar" onClick={onCerrar} title="Cerrar">✕</button>
         </div>
         <SelectorNomina equipos={disponibles} onElegir={elegir} />
@@ -709,14 +710,21 @@ export function FaltasEquipoCorregibles({ valor, enBonus, editando, valorEdit, o
 // para recién ahí ver los tipos, así que cargar una falta pedía dos toques
 // para decir lo mismo una sola vez. Ahora los 4 tipos están a la vista
 // desde que se abre el panel, un solo toque alcanza.
-export function PanelAcciones({ equipoNombre, equipoLogoUrl, jugadorSeleccionado, equipoActivoTieneRoster, onAccion, onCerrar, faltasProps }) {
+export function PanelAcciones({ equipoNombre, equipoLogoUrl, jugadorSeleccionado, equipoActivoTieneRoster, onAccion, onCerrar, faltasProps, ver = SECCIONES_POR_DEFECTO }) {
   const deshabilitado = equipoActivoTieneRoster && !jugadorSeleccionado;
 
   const disparar = (tipo, extra) => {
     onAccion(tipo, extra);
     onCerrar();
   };
+  const boton = (clase, etiqueta, tipo, extra, sub) => (
+    <button className={`btn-fiba ${clase}`} disabled={extra?.sinJugador ? false : deshabilitado} onClick={() => disparar(tipo, extra)}>
+      {etiqueta}{sub && <small>{sub}</small>}
+    </button>
+  );
 
+  // Mismo orden que la Mesa Pro: tiros y falta grandes, detalle de falta, falta de banca,
+  // estadísticas y cambio. Cada mesa le pone sus colores (clases tiro/juego/falta).
   return (
     <div className="mv-panel-fondo" onClick={onCerrar}>
       <div className="mv-panel-acciones" onClick={(e) => e.stopPropagation()}>
@@ -735,47 +743,45 @@ export function PanelAcciones({ equipoNombre, equipoLogoUrl, jugadorSeleccionado
 
         {jugadorSeleccionado && <FaltasCorregibles {...faltasProps} />}
 
-        <p className="mv-seccion-titulo">Acciones de tiro</p>
-        <div className="fiba-botones-grid">
-          <button className="btn-fiba tiro" disabled={deshabilitado} onClick={() => disparar('TIRO_LIBRE')}>Tiro Libre</button>
-          <button className="btn-fiba tiro" disabled={deshabilitado} onClick={() => disparar('PUNTO', { puntos: 2 })}>+2 PTS</button>
-          <button className="btn-fiba tiro" disabled={deshabilitado} onClick={() => disparar('PUNTO', { puntos: 3 })}>+3 PTS</button>
-          <button className="btn-fiba fallado" disabled={deshabilitado} onClick={() => disparar('TIRO_FALLADO', { puntos: 2 })}>2P fallado</button>
-          <button className="btn-fiba fallado" disabled={deshabilitado} onClick={() => disparar('TIRO_FALLADO', { puntos: 3 })}>3P fallado</button>
+        <div className="fiba-botones-grid mv-acc-grandes">
+          {boton('tiro mv-acc-grande', '+2', 'PUNTO', { puntos: 2 }, 'Doble')}
+          {boton('tiro mv-acc-grande', '+3', 'PUNTO', { puntos: 3 }, 'Triple')}
+          {boton('tiro mv-acc-grande', '+1', 'TIRO_LIBRE', undefined, 'Tiro libre')}
+          {boton('falta mv-acc-grande', '⚠ Falta', 'FALTA', { tipoFalta: 'personal' }, 'Personal')}
         </div>
 
-        <p className="mv-seccion-titulo">Acciones de juego</p>
-        <div className="fiba-botones-grid">
-          <button className="btn-fiba juego" disabled={deshabilitado} onClick={() => disparar('REBOTE', { tipoRebote: 'ofensivo' })}>REB OF</button>
-          <button className="btn-fiba juego" disabled={deshabilitado} onClick={() => disparar('REBOTE', { tipoRebote: 'defensivo' })}>REB DEF</button>
-          <button className="btn-fiba juego" disabled={deshabilitado} onClick={() => disparar('ASISTENCIA')}>AST</button>
-          <button className="btn-fiba juego" disabled={deshabilitado} onClick={() => disparar('ROBO')}>ROBO</button>
-          <button className="btn-fiba juego" disabled={deshabilitado} onClick={() => disparar('PERDIDA')}>PÉRDIDA</button>
-          <button className="btn-fiba juego" disabled={deshabilitado} onClick={() => disparar('TAPON')}>TAPÓN</button>
-        </div>
+        {ver.faltasDetalle && (
+          <div className="fiba-botones-grid mv-acc-tres">
+            {boton('falta', 'Técnica (T)', 'FALTA', { tipoFalta: 'tecnica' })}
+            {boton('falta', 'Antidep. (U)', 'FALTA', { tipoFalta: 'antideportiva' })}
+            {boton('falta', 'Descalif. (D)', 'FALTA', { tipoFalta: 'descalificante' })}
+          </div>
+        )}
+        {ver.faltaBanca && (
+          <div className="fiba-botones-grid mv-acc-uno">
+            {boton('falta', 'Falta DT / Banca', 'FALTA', { tipoFalta: 'tecnica_banco', sinJugador: true }, 'Técnica C / B')}
+          </div>
+        )}
 
-        <p className="mv-seccion-titulo">Acciones de falta</p>
-        <div className="fiba-botones-grid">
-          {TIPOS_FALTA.map((t) => (
-            <button
-              key={t.id}
-              className="btn-fiba falta"
-              disabled={t.sinJugador ? false : deshabilitado}
-              onClick={() => disparar('FALTA', { tipoFalta: t.id, sinJugador: t.sinJugador })}
-            >
-              {t.etiqueta}
-            </button>
-          ))}
-        </div>
+        {ver.estadisticas && (
+          <>
+            <p className="mv-seccion-titulo">Estadísticas</p>
+            <div className="fiba-botones-grid mv-acc-cuatro">
+              {boton('juego', 'Reb. Of.', 'REBOTE', { tipoRebote: 'ofensivo' })}
+              {boton('juego', 'Reb. Def.', 'REBOTE', { tipoRebote: 'defensivo' })}
+              {boton('juego', 'Asist.', 'ASISTENCIA')}
+              {boton('juego', 'Robo', 'ROBO')}
+              {boton('juego', 'Tapón', 'TAPON')}
+              {boton('juego', 'Pérdida', 'PERDIDA')}
+              {boton('fallado', '2P fallado', 'TIRO_FALLADO', { puntos: 2 })}
+              {boton('fallado', '3P fallado', 'TIRO_FALLADO', { puntos: 3 })}
+            </div>
+          </>
+        )}
 
         <button className="mv-btn-cambio" disabled={!jugadorSeleccionado} onClick={() => disparar('CAMBIO')}>⇄ Cambio</button>
 
-        {/* Aviso de "hay más para abajo" — con los botones más cuadrados
-            (ver .btn-fiba) el contenido no siempre entra sin scrollear, y el
-            vidrio esmerilado del panel se confunde con el fondo detrás
-            cuando el corte queda justo en el borde. position:sticky hace
-            que solo se vea mientras falte contenido por scrollear — al
-            llegar al final se funde sola, sin JS. */}
+        {/* Aviso de "hay más para abajo": solo se ve mientras falte contenido por scrollear. */}
         <div className="mv-panel-fade" aria-hidden="true" />
       </div>
     </div>

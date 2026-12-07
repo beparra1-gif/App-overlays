@@ -539,10 +539,7 @@
 .modal-opcion-btn.modal-opcion-tl { min-height: 76px; font-size: 30px; font-weight: 900; }
 
 /* ═════════ PALETAS DE COLOR (sobre cualquier tipo de mesa) ═════════ */
-.mt-tema-medianoche { --t-fondo: radial-gradient(120% 90% at 50% 0%, #13224a 0%, #070b18 60%); --t-panel: #0f1a33; --t-sub: #0a1226; --t-borde: #24365f; --t-acento: #4f8cff; --t-acento-txt: #fff; --t-reloj: #8fbaff; --t-brillo: rgba(79,140,255,.35); }
-.mt-tema-duela { --t-fondo: linear-gradient(180deg, #23170c 0%, #120b05 100%); --t-panel: #2b1d10; --t-sub: #1d130a; --t-borde: #5c3f22; --t-acento: #f28c28; --t-acento-txt: #1d0f02; --t-reloj: #ffbe6b; --t-brillo: rgba(242,140,40,.35); }
 .mt-tema-neon { --t-fondo: radial-gradient(100% 80% at 50% 0%, #2a0b4a 0%, #07020f 65%); --t-panel: #140a24; --t-sub: #0d0619; --t-borde: #4a2290; --t-acento: #ff2fd6; --t-acento-txt: #fff; --t-reloj: #3cf2ff; --t-brillo: rgba(255,47,214,.45); }
-.mt-tema-esmeralda { --t-fondo: linear-gradient(180deg, #06231a 0%, #03100b 100%); --t-panel: #0b2219; --t-sub: #071810; --t-borde: #1f5440; --t-acento: #20c997; --t-acento-txt: #02140d; --t-reloj: #7dffcf; --t-brillo: rgba(32,201,151,.35); }
 .mt-tema-carbon { --t-fondo: linear-gradient(180deg, #161617 0%, #0a0a0b 100%); --t-panel: #19191c; --t-sub: #111113; --t-borde: #36363d; --t-acento: #e10600; --t-acento-txt: #fff; --t-reloj: #ff5a52; --t-brillo: rgba(225,6,0,.4); }
 
 .mv-wrap.mt-tema { background: var(--t-fondo) !important; }
@@ -583,10 +580,7 @@
 .mv-config-color:focus-visible { outline: 2px solid #007aff; }
 .mv-config-muestra { flex: 0 0 auto; width: 34px; height: 24px; border-radius: 6px; border: 1px solid rgba(255,255,255,.25); }
 .mt-muestra-original .mv-config-muestra { background: linear-gradient(135deg, #000 50%, #007aff 50%); }
-.mt-muestra-medianoche .mv-config-muestra { background: linear-gradient(135deg, #0f1a33 50%, #4f8cff 50%); }
-.mt-muestra-duela .mv-config-muestra { background: linear-gradient(135deg, #2b1d10 50%, #f28c28 50%); }
 .mt-muestra-neon .mv-config-muestra { background: linear-gradient(135deg, #140a24 50%, #ff2fd6 50%); }
-.mt-muestra-esmeralda .mv-config-muestra { background: linear-gradient(135deg, #0b2219 50%, #20c997 50%); }
 .mt-muestra-carbon .mv-config-muestra { background: linear-gradient(135deg, #19191c 50%, #e10600 50%); }
 .mv-config-atajos { display: flex; flex-wrap: wrap; gap: 6px 14px; margin-top: 8px; font-size: 12px; color: #d6dae2; }
 @media (max-width: 1000px) {
@@ -727,66 +721,6 @@
 /* ═════════ La rueda de pulgar sigue al tema elegido ═════════ */
 .mv-wrap.mt-tema .mv-ruedita { --rd-caja: var(--t-sub); --rd-caja-borde: var(--t-borde); --rd-paso: var(--t-reloj); --rd-barra: var(--t-acento); --rd-neto: var(--t-reloj); }
 
-/* ═════════ ESTILOS CON MATERIAL: old school, metálico, vintage, pizarra ═════════
-   Usan las mismas variables que las paletas (fondo, paneles, acento, reloj) y
-   además cambian botones, reloj y letra. Solo se ven en la Mesa. */
-.mt-tema-oldschool { --t-fondo: radial-gradient(rgba(255,176,0,.035) 1px, transparent 1.5px) 0 0 / 6px 6px, #070605; --t-panel: #121110; --t-sub: #000; --t-borde: #4a3510; --t-acento: #ffb000; --t-acento-txt: #1a1000; --t-reloj: #ffb000; --t-brillo: rgba(255,176,0,.55); }
-.mt-tema-metalico { --t-fondo: linear-gradient(180deg, #454b54 0%, #1d2025 100%); --t-panel: repeating-linear-gradient(90deg, rgba(255,255,255,.035) 0 1px, transparent 1px 3px), linear-gradient(180deg, #4b515a 0%, #2b2f35 100%); --t-sub: #1e2126; --t-borde: #8a939e; --t-acento: #3d8bff; --t-acento-txt: #fff; --t-reloj: #1b2a1d; --t-brillo: rgba(61,139,255,.35); }
-.mt-tema-vintage { --t-fondo: linear-gradient(180deg, #3b2716 0%, #1c1209 100%); --t-panel: linear-gradient(180deg, #4b311b 0%, #37230f 100%); --t-sub: #21150a; --t-borde: #a07c45; --t-acento: #d4a24a; --t-acento-txt: #24160a; --t-reloj: #ff8f3a; --t-brillo: rgba(255,110,20,.55); }
-.mt-tema-pizarra { --t-fondo: #4a3220; --t-panel: radial-gradient(130% 110% at 30% 15%, #3a5644 0%, #223529 100%); --t-sub: #1d2e23; --t-borde: #9a6a3d; --t-acento: #f4efdf; --t-acento-txt: #1d2e23; --t-reloj: #fffbea; --t-brillo: rgba(255,255,235,.25); }
-
-.mt-muestra-oldschool .mv-config-muestra { background: radial-gradient(#ffb000 30%, transparent 35%) 0 0 / 6px 6px, #000; }
-.mt-muestra-metalico .mv-config-muestra { background: linear-gradient(135deg, #f2f4f7 0%, #9ea5ae 45%, #e3e6ea 55%, #6d757f 100%); }
-.mt-muestra-vintage .mv-config-muestra { background: linear-gradient(135deg, #4b311b 50%, #efe2c4 50%); }
-.mt-muestra-pizarra .mv-config-muestra { background: linear-gradient(135deg, #2c4535 50%, #f4efdf 50%); border-color: #9a6a3d; }
-
-/* ── Old school: tablero de ampolletas, teclas mecánicas de bisel, letra de máquina ── */
-.mv-wrap.mt-tema-oldschool { font-family: 'Courier New', Courier, monospace; }
-.mv-wrap.mt-tema-oldschool :is(.mv-zona, .mv-scorebar, .mv-control-card, .mv-jugadas) { border: 2px solid var(--t-borde) !important; border-radius: 6px !important; }
-.mv-wrap.mt-tema-oldschool :is(.mv-reloj-lectura, .mv-rueda-valor, .mv-posesion24-valor, .mv-equipo-pts) { font-family: 'Courier New', monospace !important; font-weight: 900 !important; letter-spacing: .06em; color: #ffb000 !important; text-shadow: 0 0 6px #ff9500, 0 0 16px rgba(255,140,0,.6) !important; }
-.mv-wrap.mt-tema-oldschool :is(.mv-reloj-lectura, .mv-rueda-valor) { background: radial-gradient(rgba(255,176,0,.12) 1px, transparent 1.6px) 0 0 / 5px 5px, #000 !important; border-radius: 4px !important; }
-.mv-wrap.mt-tema-oldschool :is(.mv-pill, .mv-select) { border-radius: 4px !important; background: linear-gradient(#3b3a37, #1d1c1a) !important; color: #ffcf66 !important; border: 1px solid #000 !important; box-shadow: inset 0 1px 0 rgba(255,255,255,.18), 0 3px 0 #000 !important; text-transform: uppercase; font-family: 'Courier New', monospace; font-weight: 900; }
-.mv-wrap.mt-tema-oldschool :is(.mv-pill, .btn-fiba, .mv-btn-electrico):active { transform: translateY(2px); }
-.mv-wrap.mt-tema-oldschool .mv-btn-electrico { border-radius: 6px !important; background: linear-gradient(#ffcd3a, #e19a00) !important; color: #1a1000 !important; box-shadow: inset 0 1px 0 rgba(255,255,255,.55), 0 5px 0 #7a5200 !important; text-transform: uppercase; font-family: 'Courier New', monospace; font-weight: 900; }
-.mv-wrap.mt-tema-oldschool .btn-fiba { border-radius: 5px !important; box-shadow: inset 0 1px 0 rgba(255,255,255,.3), 0 4px 0 rgba(0,0,0,.7) !important; font-family: 'Courier New', monospace; text-transform: uppercase; }
-.mv-wrap.mt-tema-oldschool :is(.mv-oncourt-btn, .mv-banco-btn) { border-radius: 5px !important; box-shadow: inset 0 1px 0 rgba(255,255,255,.3), 0 4px 0 rgba(0,0,0,.65) !important; }
-.mv-wrap.mt-tema-oldschool :is(.mv-zona-titulo, h6, .mv-control-card > h6) { font-family: 'Courier New', monospace; letter-spacing: .14em; }
-.mv-wrap.mt-tema-oldschool .mv-ruedita { --rd-caja: linear-gradient(#2a2926, #0e0d0c); --rd-caja-borde: #4a3510; --rd-paso: #ffb000; --rd-paso-activo: #fff3c4; --rd-rodillo-a: #5a5852; --rd-rodillo-b: #121110; --rd-barra-off: rgba(255,176,0,.14); --rd-barra: radial-gradient(circle, #ffe08a, #ff9500 70%); --rd-neto: #ffb000; }
-
-/* ── Metálico: aluminio cepillado, botones cromados, reloj de pantalla LCD ── */
-.mv-wrap.mt-tema-metalico :is(.mv-zona, .mv-scorebar, .mv-control-card, .mv-jugadas) { border: 1px solid var(--t-borde) !important; box-shadow: inset 0 1px 0 rgba(255,255,255,.22), inset 0 -1px 0 rgba(0,0,0,.5), 0 4px 14px rgba(0,0,0,.45) !important; }
-.mv-wrap.mt-tema-metalico :is(.mv-reloj-lectura, .mv-rueda-valor) { background: linear-gradient(180deg, #b7cbb3 0%, #93ab8f 100%) !important; color: #15231a !important; border: 2px solid #4b525b !important; box-shadow: inset 0 2px 6px rgba(0,0,0,.45) !important; text-shadow: 1px 1px 0 rgba(0,0,0,.12) !important; }
-.mv-wrap.mt-tema-metalico .mv-posesion24-valor { color: #e7ecf2 !important; text-shadow: 0 1px 0 #000 !important; }
-.mv-wrap.mt-tema-metalico :is(.mv-pill, .mv-select) { background: linear-gradient(180deg, #f4f6f8 0%, #cfd4da 48%, #b3b9c1 52%, #dfe3e7 100%) !important; color: #1b2129 !important; border: 1px solid #5f6772 !important; border-radius: 8px !important; box-shadow: inset 0 1px 0 #fff, 0 2px 3px rgba(0,0,0,.55) !important; text-shadow: 0 1px 0 rgba(255,255,255,.6); }
-.mv-wrap.mt-tema-metalico .mv-btn-electrico { background: linear-gradient(180deg, #78b4ff 0%, #2f7cf0 50%, #1b5fca 51%, #2a74e4 100%) !important; border: 1px solid #0e3c85 !important; border-radius: 10px !important; box-shadow: inset 0 1px 0 rgba(255,255,255,.6), 0 3px 8px rgba(0,0,0,.5) !important; }
-.mv-wrap.mt-tema-metalico :is(.btn-fiba, .mv-oncourt-btn, .mv-banco-btn) { border: 1px solid rgba(0,0,0,.55) !important; box-shadow: inset 0 1px 0 rgba(255,255,255,.55), inset 0 -3px 0 rgba(0,0,0,.3), 0 2px 4px rgba(0,0,0,.5) !important; background-image: linear-gradient(180deg, rgba(255,255,255,.28) 0%, rgba(255,255,255,0) 50%, rgba(0,0,0,.12) 51%, rgba(255,255,255,.08) 100%) !important; }
-.mv-wrap.mt-tema-metalico .mv-control-card > h6, .mv-wrap.mt-tema-metalico .mv-posesion24-etq { color: #dfe4ea; }
-.mv-wrap.mt-tema-metalico .mv-ruedita { --rd-caja: linear-gradient(#f4f5f7, #d6d9de); --rd-caja-borde: #8a939e; --rd-paso: #5d636d; --rd-paso-activo: #111; --rd-rodillo-a: #b4bac3; --rd-rodillo-b: #3a3e46; --rd-barra-off: rgba(255,255,255,.18); --rd-barra: linear-gradient(#ff9500, #ff3b00); --rd-neto: #ff9f0a; }
-
-/* ── Vintage: madera de nogal, teclas de máquina de escribir, reloj de tubos nixie, bronce ── */
-.mv-wrap.mt-tema-vintage { font-family: Georgia, 'Times New Roman', serif; }
-.mv-wrap.mt-tema-vintage :is(.mv-zona, .mv-scorebar, .mv-control-card, .mv-jugadas) { border: 2px solid var(--t-borde) !important; border-radius: 14px !important; box-shadow: inset 0 0 0 4px rgba(0,0,0,.18), 0 6px 16px rgba(0,0,0,.45) !important; }
-.mv-wrap.mt-tema-vintage :is(.mv-reloj-lectura, .mv-rueda-valor) { background: radial-gradient(120% 140% at 50% 40%, #2a160a 0%, #0d0704 100%) !important; color: #ffa04a !important; border: 2px solid #a07c45 !important; font-family: Georgia, serif !important; font-weight: 400 !important; text-shadow: 0 0 6px #ff7a1a, 0 0 18px rgba(255,90,0,.7) !important; }
-.mv-wrap.mt-tema-vintage :is(.mv-posesion24-valor, .mv-equipo-pts) { font-family: Georgia, serif !important; color: #ffa04a !important; text-shadow: 0 0 10px rgba(255,110,20,.6) !important; }
-.mv-wrap.mt-tema-vintage :is(.mv-pill, .mv-select) { background: radial-gradient(120% 100% at 50% 20%, #fbf3df 0%, #e2d0a8 100%) !important; color: #3a2414 !important; border: 1px solid #7a5a30 !important; border-radius: 999px !important; box-shadow: inset 0 1px 0 #fff, 0 3px 0 #5e4322, 0 4px 6px rgba(0,0,0,.4) !important; font-family: Georgia, serif; font-weight: 700; }
-.mv-wrap.mt-tema-vintage .mv-btn-electrico { background: linear-gradient(180deg, #f0cf83 0%, #c08d33 55%, #9a6c22 100%) !important; color: #24160a !important; border: 1px solid #6b4a17 !important; border-radius: 12px !important; box-shadow: inset 0 1px 0 rgba(255,255,255,.6), 0 4px 0 #5a3e12 !important; font-family: Georgia, serif; }
-.mv-wrap.mt-tema-vintage :is(.btn-fiba, .mv-oncourt-btn, .mv-banco-btn) { filter: saturate(.65) sepia(.3); border-radius: 12px !important; font-family: Georgia, serif; box-shadow: inset 0 1px 0 rgba(255,255,255,.35), 0 3px 0 rgba(0,0,0,.45) !important; }
-.mv-wrap.mt-tema-vintage :is(.mv-zona-titulo, h6, .mv-jugadas-lista li) { color: #f3e6c8; }
-.mv-wrap.mt-tema-vintage .mv-ruedita { --rd-caja: linear-gradient(#f3e8cd, #d7c39a); --rd-caja-borde: #7a5a30; --rd-paso: #6b4a26; --rd-paso-activo: #24160a; --rd-rodillo-a: #e0bd6f; --rd-rodillo-b: #6b4a17; --rd-barra-off: rgba(243,230,200,.16); --rd-barra: linear-gradient(#ffc070, #ff6a1a); --rd-neto: #ffa04a; }
-
-/* ── Pizarra: pizarrón verde con marco de madera, todo dibujado con tiza ── */
-.mv-wrap.mt-tema-pizarra { font-family: 'Chalkboard SE', 'Segoe Print', 'Comic Sans MS', cursive; }
-.mv-wrap.mt-tema-pizarra :is(.mv-zona, .mv-scorebar, .mv-control-card, .mv-jugadas) { border: 5px solid #9a6a3d !important; border-radius: 6px !important; box-shadow: inset 0 0 0 1px rgba(0,0,0,.4), inset 0 0 24px rgba(0,0,0,.35), 0 4px 10px rgba(0,0,0,.45) !important; }
-.mv-wrap.mt-tema-pizarra :is(.mv-reloj-lectura, .mv-rueda-valor) { background: transparent !important; color: #fffbea !important; border: 2px dashed rgba(255,251,234,.7) !important; font-family: 'Chalkboard SE', 'Segoe Print', 'Comic Sans MS', cursive !important; text-shadow: 0 0 2px rgba(255,255,240,.8), 1px 1px 0 rgba(255,255,255,.15) !important; }
-.mv-wrap.mt-tema-pizarra :is(.mv-posesion24-valor, .mv-equipo-pts) { font-family: 'Chalkboard SE', 'Segoe Print', 'Comic Sans MS', cursive !important; color: #fff3a8 !important; text-shadow: 0 0 2px rgba(255,250,200,.7) !important; }
-.mv-wrap.mt-tema-pizarra :is(.mv-pill, .mv-select) { background: rgba(255,255,255,.04) !important; color: #fffbea !important; border: 2px dashed rgba(255,251,234,.65) !important; border-radius: 10px !important; box-shadow: none !important; font-family: 'Chalkboard SE', 'Segoe Print', 'Comic Sans MS', cursive; }
-.mv-wrap.mt-tema-pizarra .mv-btn-electrico { background: #f4efdf !important; color: #1d2e23 !important; border: 2px solid #fffbea !important; border-radius: 12px !important; box-shadow: 0 0 0 3px rgba(244,239,223,.25) !important; font-family: 'Chalkboard SE', 'Segoe Print', 'Comic Sans MS', cursive; }
-.mv-wrap.mt-tema-pizarra .btn-fiba { background: rgba(255,255,255,.05) !important; border: 2px solid currentColor !important; box-shadow: none !important; font-family: 'Chalkboard SE', 'Segoe Print', 'Comic Sans MS', cursive; }
-.mv-wrap.mt-tema-pizarra .btn-fiba.tiro { color: #9fd4ff !important; }
-.mv-wrap.mt-tema-pizarra .btn-fiba.juego { color: #9ff3da !important; }
-.mv-wrap.mt-tema-pizarra .btn-fiba.falta { color: #ffaa9c !important; }
-.mv-wrap.mt-tema-pizarra :is(.mv-oncourt-btn, .mv-banco-btn) { border: 2px solid rgba(255,251,234,.6) !important; box-shadow: none !important; font-family: 'Chalkboard SE', 'Segoe Print', 'Comic Sans MS', cursive; }
-.mv-wrap.mt-tema-pizarra .mv-ruedita { --rd-caja: linear-gradient(#a8784a, #7e5530); --rd-caja-borde: #5a3a1e; --rd-paso: #fffbea; --rd-paso-activo: #fff; --rd-rodillo-a: #e9e4d2; --rd-rodillo-b: #2a4133; --rd-barra-off: rgba(255,251,234,.15); --rd-barra: #fffbea; --rd-neto: #fff3a8; }
 
 /* Celular (menos de 700 px): sin columna compacta, quedan los ▲▼ de siempre. */
 @media (max-width: 699px) { .mv-ruedita { display: none; } }
@@ -825,3 +759,20 @@
 .mv-wrap.mv-modo-reloj .mv-zona-centro { grid-column: 1 / -1 !important; max-width: 720px; width: 100%; justify-self: center; }
 /* Solo jugadas: el reloj se ve en el marcador de arriba pero sus controles no están. */
 .mv-wrap.mv-modo-estadisticas .mv-control-card { display: none !important; }
+
+/* Botones en pantalla (Configuración): checks para todas las mesas. */
+.mv-config-checks { display: grid; gap: 6px; }
+.mv-config-check { display: flex; align-items: center; gap: 10px; min-height: 40px; padding: 6px 12px; border-radius: 12px; background: rgba(255,255,255,.05); font-size: 13px; font-weight: 600; cursor: pointer; }
+.mv-config-check input { width: 20px; height: 20px; accent-color: var(--t-acento, #0a84ff); }
+
+/* Panel de acciones con el orden de la Pro: tiros y falta grandes arriba. */
+.mv-panel-acciones .mv-acc-grandes { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.mv-panel-acciones .mv-acc-tres { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.mv-panel-acciones .mv-acc-uno { grid-template-columns: minmax(0, 1fr); }
+.mv-panel-acciones .btn-fiba { flex-direction: column; gap: 2px; }
+.mv-panel-acciones .mv-acc-uno .btn-fiba { aspect-ratio: auto; }
+.mv-panel-acciones .mv-acc-cuatro { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.mv-panel-acciones .btn-fiba small { display: block; font-size: .62em; opacity: .8; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; }
+.mv-panel-acciones .btn-fiba.mv-acc-grande { min-height: 78px; font-size: 26px; }
+.mv-pantalla-completa .mv-panel-acciones .btn-fiba.mv-acc-grande { min-height: 58px; font-size: 22px; }
+@media (max-width: 640px) { .mv-panel-acciones .mv-acc-cuatro { grid-template-columns: repeat(2, minmax(0, 1fr)); } }

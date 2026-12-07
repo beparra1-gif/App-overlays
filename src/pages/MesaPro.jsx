@@ -1,7 +1,6 @@
 import { useLayoutEffect, useRef, useState } from 'react';
 import { useRelojPosesion, formatearPosesion, contrasteTexto } from '../marcadores/utils';
 import { RelojLectura, etiquetaPeriodo } from './mesaPiezas';
-import { SelectorCancha } from './cancha2dVista';
 import './mesaPro.css';
 
 // Mesa "Pro": filas de jugadores a los costados y una botonera grande al
@@ -50,14 +49,14 @@ function CabezaEquipo({ lado, equipo, pts, faltasPeriodo, bonus, timeouts, poses
   );
 }
 
-function ColumnaEquipo({ lado, equipo, enCancha, banca, sinNomina, seleccion, onElegir, onCambio, onTitulares, onNomina, onConvocados, onColectivo, onFaltaBanca }) {
+function ColumnaEquipo({ lado, equipo, enCancha, banca, sinNomina, seleccion, onElegir, onCambio, onTitulares, onNomina, onConvocados, onColectivo, onFaltaBanca, verFaltaBanca }) {
   const nombreCorto = lado === 'local' ? 'LOCAL' : 'VISITA';
   return (
     <section className={`mp-columna ${lado}`} style={{ '--mp-color': equipo.color, '--mp-texto': contrasteTexto(equipo.color || '#0a84ff') }}>
       <div className="mp-columna-cabeza">
-        <span className="mp-chip-equipo">● {nombreCorto} · {equipo.nombre}</span>
+        <button type="button" className="mp-chip-equipo" onClick={onNomina} title="Elegir o cambiar el equipo y su nómina">● {nombreCorto} · {equipo.nombre} ✎</button>
         {sinNomina ? (
-          <button type="button" className="mp-chip" onClick={onNomina}>+ Nómina</button>
+          <button type="button" className="mp-chip" onClick={onNomina}>🔄 Elegir equipo</button>
         ) : (
           <>
             <button type="button" className="mp-chip" onClick={onTitulares}>⚡ Titulares ({enCancha.length}/5)</button>
@@ -98,10 +97,12 @@ function ColumnaEquipo({ lado, equipo, enCancha, banca, sinNomina, seleccion, on
           <b>COLECTIVO {nombreCorto}</b>
           <small>Puntos o falta de equipo</small>
         </button>
-        <button type="button" className="mp-falta-banca" onClick={onFaltaBanca}>
-          <b>FALTA DT / BANCA</b>
-          <small>Técnica C / B ({equipo.nombre})</small>
-        </button>
+        {verFaltaBanca && (
+          <button type="button" className="mp-falta-banca" onClick={onFaltaBanca}>
+            <b>FALTA DT / BANCA</b>
+            <small>Técnica C / B ({equipo.nombre})</small>
+          </button>
+        )}
       </div>
     </section>
   );
@@ -144,14 +145,10 @@ function useAltoVisible() {
 
 export default function MesaPro({
   partido, enCancha, banca, rosterJuego, equipoActivo, jugadorSeleccionadoId, setEquipoActivo, setJugadorSeleccionadoId,
-  emitirAccion, setAccionPendiente, solicitarTimeout, setModalQuinteto, setModalConvocados, abrirNomina, bocinaActiva, jugadas, deshacer, describirUltima, onResumen,
+  emitirAccion, emitirConCancha, cancha2d, alternarCancha2d, ver, setAccionPendiente, solicitarTimeout, setModalQuinteto, setModalConvocados, abrirNomina, bocinaActiva, jugadas, deshacer, describirUltima, onResumen,
 }) {
   const [colectivo, setColectivo] = useState(false);
   const wrapRef = useAltoVisible();
-  // Cancha 2D: al anotar o fallar un tiro de campo se pide desde dónde fue.
-  const [cancha2d, setCancha2d] = useState(() => { try { return localStorage.getItem('mesa_cancha2d') === 'si'; } catch { return false; } });
-  const alternarCancha2d = () => setCancha2d((v) => { try { localStorage.setItem('mesa_cancha2d', v ? 'no' : 'si'); } catch { /* opcional */ } return !v; });
-  const [tiroPendiente, setTiroPendiente] = useState(null);
   const seleccion = { equipo: equipoActivo, jugadorId: jugadorSeleccionadoId, colectivo };
   const sinNomina = (lado) => rosterJuego[lado].length === 0;
   const hayDestino = colectivo || jugadorSeleccionadoId != null || sinNomina(equipoActivo);
@@ -174,10 +171,8 @@ export default function MesaPro({
   const accion = (tipo, extra = {}) => {
     if (!hayDestino) return;
     const jugadorId = colectivo ? null : jugadorSeleccionadoId;
-    const esTiroDeCampo = (tipo === 'PUNTO' && extra.puntos > 1) || tipo === 'TIRO_FALLADO';
     if (tipo === 'TIRO_LIBRE') setAccionPendiente({ tipo, equipo: equipoActivo, jugadorId });
-    else if (cancha2d && esTiroDeCampo) setTiroPendiente({ tipo, payload: { equipo: equipoActivo, jugadorId, ...extra }, jugador: jugadorSel, equipo: equipoSel });
-    else emitirAccion(tipo, { equipo: equipoActivo, jugadorId, ...extra });
+    else emitirConCancha(tipo, { equipo: equipoActivo, jugadorId, ...extra });
     limpiar();
   };
   const cambiarReloj = () => {
@@ -201,23 +196,13 @@ export default function MesaPro({
       onNomina={() => abrirNomina(lado)}
       onConvocados={() => setModalConvocados(lado)}
       onColectivo={() => elegirColectivo(lado)}
+      verFaltaBanca={ver.faltaBanca}
       onFaltaBanca={() => emitirAccion('FALTA', { equipo: lado, jugadorId: null, tipoFalta: 'tecnica_banco' })}
     />
   );
 
-  const textoTiro = (t) => `${t.tipo === 'PUNTO' ? `+${t.payload.puntos}` : `${t.payload.puntos}P fallado`} · ${t.jugador ? `#${t.jugador.dorsal ?? '–'} ${t.jugador.nombre}` : t.equipo.nombre}`;
-
   return (
     <div className="mp-wrap" ref={wrapRef}>
-      {tiroPendiente && (
-        <SelectorCancha
-          titulo={textoTiro(tiroPendiente)}
-          puntos={tiroPendiente.payload.puntos}
-          color={tiroPendiente.equipo.color}
-          onElegir={(ubicacion) => { emitirAccion(tiroPendiente.tipo, { ...tiroPendiente.payload, ubicacion }); setTiroPendiente(null); }}
-          onOmitir={() => { emitirAccion(tiroPendiente.tipo, tiroPendiente.payload); setTiroPendiente(null); }}
-        />
-      )}
       <div className="mp-col-lado mp-zona-local">
         <CabezaEquipo lado="local" equipo={partido.equipoLocal} pts={partido.ptsLocal} faltasPeriodo={partido.faltasPeriodoLocal} bonus={Boolean(partido.bonusLocal)} timeouts={partido.timeoutsLocal} posesion={partido.posesion} periodo={partido.periodo} />
         {columna('local')}
@@ -240,7 +225,7 @@ export default function MesaPro({
             <Posesion partido={partido} onFijar={(segundos) => emitirAccion('POSESION_FIJAR', { segundos })} />
           </div>
           <div className="mp-herramientas">
-            <button type="button" className="mp-mini" onClick={() => emitirAccion('POSESION_TOGGLE')} title="Cambiar flecha de posesión alterna">◂ L · V ▸ Flecha</button>
+            <button type="button" className="mp-mini mp-flecha" onClick={() => emitirAccion('POSESION_TOGGLE')} title="Cambiar flecha de posesión alterna">◂ L · V ▸ Flecha</button>
             <button type="button" className={`mp-mini ${cancha2d ? 'activo' : ''}`} onClick={alternarCancha2d} aria-pressed={cancha2d} title="Marcar en la cancha desde dónde fue cada tiro">📍 Cancha 2D {cancha2d ? 'ON' : 'OFF'}</button>
           </div>
           <div className="mp-periodos">
@@ -266,13 +251,13 @@ export default function MesaPro({
           <button type="button" className="mp-grande rojo" disabled={!hayDestino} onClick={() => accion('FALTA', { tipoFalta: 'personal' })}><b>⚠ FALTA</b><small>PERSONAL</small></button>
         </div>
 
-        <div className="mp-faltas-esp">
+        {ver.faltasDetalle && <div className="mp-faltas-esp">
           <button type="button" className="mp-esp ambar" disabled={!hayDestino} onClick={() => accion('FALTA', { tipoFalta: 'tecnica' })}><b>◆ TÉCNICA (T)</b><small>2T = Expulsión</small></button>
           <button type="button" className="mp-esp rosa" disabled={!hayDestino} onClick={() => accion('FALTA', { tipoFalta: 'antideportiva' })}><b>● ANTIDEP. (U)</b><small>2U = Expulsión</small></button>
           <button type="button" className="mp-esp rojo" disabled={!hayDestino} onClick={() => accion('FALTA', { tipoFalta: 'descalificante' })}><b>⛔ DESCALIF.</b><small>Expulsión (D)</small></button>
-        </div>
+        </div>}
 
-        <div className="mp-tiempos">
+        {ver.tiempos && <div className="mp-tiempos">
           {['local', 'visita'].map((lado) => {
             const quedan = lado === 'local' ? partido.timeoutsLocal : partido.timeoutsVisita;
             return (
@@ -282,15 +267,15 @@ export default function MesaPro({
               </button>
             );
           })}
-        </div>
+        </div>}
 
-        <div className="mp-stats">
+        {ver.estadisticas && <div className="mp-stats">
           {ESTADISTICAS.map(([tipo, extra, etq, icono]) => (
             <button key={etq} type="button" className="mp-stat" disabled={!hayDestino} onClick={() => accion(tipo, extra)}>
               <span aria-hidden="true">{icono}</span> {etq}
             </button>
           ))}
-        </div>
+        </div>}
 
         <div className="mp-pie">
           <button type="button" className="mp-deshacer" disabled={!partido.ultimaJugada} onClick={deshacer}>

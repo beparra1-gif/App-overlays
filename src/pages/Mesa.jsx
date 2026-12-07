@@ -30,7 +30,10 @@ import {
   FaltasEquipoCorregibles,
   PanelAcciones,
   PanelEscenas,
+  SECCIONES_MESA,
+  SECCIONES_POR_DEFECTO,
 } from './mesaPiezas';
+import { SelectorCancha } from './cancha2dVista';
 import './mesa.css';
 import './mesaTipos.css';
 import MesaPro from './MesaPro';
@@ -71,7 +74,8 @@ export default function Mesa({ partidoId, embebido = false, onPartidoCambio }) {
     return siguiente;
   });
   const etiquetaLadoControl = { centro: 'al centro', derecha: 'a la derecha', izquierda: 'a la izquierda' }[ladoControl];
-  const [temaMesa, setTemaMesa] = useState(() => { try { return localStorage.getItem('mesa_tema') || 'original'; } catch { return 'original'; } });
+  // Un estilo que ya no existe (se quitaron varios) vuelve a Original.
+  const [temaMesa, setTemaMesa] = useState(() => { try { const t = localStorage.getItem('mesa_tema'); return TEMAS_MESA.some((x) => x.id === t) ? t : 'original'; } catch { return 'original'; } });
   const elegirTemaMesa = (t) => { setTemaMesa(t); try { localStorage.setItem('mesa_tema', t); } catch { /* opcional */ } };
   const clasica = tipoMesa === 'clasica';
   const pro = tipoMesa === 'pro';
@@ -128,6 +132,13 @@ export default function Mesa({ partidoId, embebido = false, onPartidoCambio }) {
   const [verTodasJugadas, setVerTodasJugadas] = useState(false);
   // Uso de esta tablet cuando hay dos operadores: 'completo' | 'reloj' | 'estadisticas'.
   const [modoTablet, setModoTablet] = useState(() => { try { return localStorage.getItem('mesa_modo') || 'completo'; } catch { return 'completo'; } });
+  // Qué bloques de botones se ven (mismo set para todas las mesas).
+  const [verSecciones, setVerSecciones] = useState(() => { try { return { ...SECCIONES_POR_DEFECTO, ...JSON.parse(localStorage.getItem('mesa_secciones') || '{}') }; } catch { return SECCIONES_POR_DEFECTO; } });
+  const alternarSeccion = (idSec) => setVerSecciones((v) => { const n = { ...v, [idSec]: !v[idSec] }; try { localStorage.setItem('mesa_secciones', JSON.stringify(n)); } catch { /* opcional */ } return n; });
+  // Cancha 2D (todas las mesas): al anotar o fallar un tiro de campo se pide desde dónde fue.
+  const [cancha2d, setCancha2d] = useState(() => { try { return localStorage.getItem('mesa_cancha2d') === 'si'; } catch { return false; } });
+  const alternarCancha2d = () => setCancha2d((v) => { try { localStorage.setItem('mesa_cancha2d', v ? 'no' : 'si'); } catch { /* opcional */ } return !v; });
+  const [tiroPendiente, setTiroPendiente] = useState(null);
   const elegirModoTablet = (m) => { setModoTablet(m); try { localStorage.setItem('mesa_modo', m); } catch { /* opcional */ } };
   // Jugadas hechas sin conexión: quedan guardadas en este equipo (sobreviven a
   // recargar la página) y se mandan en orden apenas vuelve la conexión.
@@ -789,8 +800,16 @@ export default function Mesa({ partidoId, embebido = false, onPartidoCambio }) {
     // jugadorId null — no es de nadie en cancha, así que no puede quedar
     // pegada al jugador que casualmente estuviera seleccionado.
     const { sinJugador, ...datosAccion } = extra;
-    emitirAccion(tipo, { equipo: equipoActivo, jugadorId: sinJugador ? null : (jugadorSeleccionadoId || null), ...datosAccion });
+    emitirConCancha(tipo, { equipo: equipoActivo, jugadorId: sinJugador ? null : (jugadorSeleccionadoId || null), ...datosAccion });
   };
+  // Tiro de campo con Cancha 2D activa: primero se marca la ubicación; el resto se emite directo.
+  function emitirConCancha(tipo, payload) {
+    const esTiroDeCampo = (tipo === 'PUNTO' && payload.puntos > 1) || tipo === 'TIRO_FALLADO';
+    if (!cancha2d || !esTiroDeCampo) return emitirAccion(tipo, payload);
+    const equipo = payload.equipo === 'local' ? partido.equipoLocal : partido.equipoVisita;
+    const jugador = rosterJuego[payload.equipo].find((j) => j.id === payload.jugadorId);
+    setTiroPendiente({ tipo, payload, jugador, equipo });
+  }
 
   const jugadoresDescalificadosEnCancha = [
     ...enCanchaDelEquipo('local').filter((j) => j.descalificado).map((j) => ({ ...j, equipo: 'local' })),
@@ -829,6 +848,7 @@ export default function Mesa({ partidoId, embebido = false, onPartidoCambio }) {
       equipoActivoTieneRoster={equipoActivoTieneRoster}
       onAccion={manejarAccion}
       onCerrar={cerrarPanelAcciones}
+      ver={verSecciones}
       faltasProps={{
         valor: jugadorSeleccionado?.faltasPersonales,
         editando: editandoFaltas,
@@ -1186,6 +1206,14 @@ export default function Mesa({ partidoId, embebido = false, onPartidoCambio }) {
                     </button>
                   ))}
                 </div>
+                <p className="mv-config-seccion">Botones en pantalla (todas las mesas)</p>
+                <div className="mv-config-checks">
+                  {SECCIONES_MESA.map((x) => (
+                    <label key={x.id} className="mv-config-check">
+                      <input type="checkbox" checked={Boolean(verSecciones[x.id])} onChange={() => alternarSeccion(x.id)} /> {x.etiqueta}
+                    </label>
+                  ))}
+                </div>
                 <p className="mv-config-seccion">Mesa</p>
                 <div className="mv-config-botones">
                   <button className="mv-pill" onClick={() => { setVerConfig(false); setMostrarResumen(true); }}>📊 Resumen / intertanto</button>
@@ -1194,6 +1222,7 @@ export default function Mesa({ partidoId, embebido = false, onPartidoCambio }) {
                   <button className={`mv-pill ${partido.sincronizacionCamara?.activo ? (lectorEstado?.conectado ? 'activa' : 'mv-pill-alerta') : ''}`} onClick={() => { setVerConfig(false); setMostrarCamara(true); }} title="Leer el marcador del estadio con la cámara de un celular, o dejarlo manual">
                     {!partido.sincronizacionCamara?.activo ? '📷 Marcador: manual' : lectorEstado?.conectado ? '📷 Marcador por cámara ●' : '📷 Cámara sin señal'}
                   </button>
+                  <button className={`mv-pill ${cancha2d ? 'activa' : ''}`} onClick={alternarCancha2d} title="Marcar en la cancha desde dónde fue cada tiro">📍 Cancha 2D: {cancha2d ? 'sí' : 'no'}</button>
                   <button className={`mv-pill ${verAtajos ? 'activa' : ''}`} onClick={() => setVerAtajos((v) => !v)}>⌨️ Atajos</button>
                   <button className="mv-pill" onClick={() => { setVerConfig(false); setMostrarGestionEscenas(true); }}>🎬 Escenas</button>
                 </div>
@@ -1204,6 +1233,8 @@ export default function Mesa({ partidoId, embebido = false, onPartidoCambio }) {
                 )}
                 <p className="mv-config-seccion">Partido</p>
                 <div className="mv-config-botones">
+                  <button className="mv-pill" onClick={() => { setVerConfig(false); abrirNomina('local'); }}>🔄 Equipo local: {partido.equipoLocal.nombre}</button>
+                  <button className="mv-pill" onClick={() => { setVerConfig(false); abrirNomina('visita'); }}>🔄 Equipo visita: {partido.equipoVisita.nombre}</button>
                   {!embebido && <Link className="mv-pill" to="/partidos">← Partidos</Link>}
                   {!embebido && <Link className="mv-pill" to={`/mesa/${id}/simple`}>📋 Mesa simple</Link>}
                   {!embebido && escenaMarcadorActual?.diseno_id && <Link className="mv-pill" to={`/disenos?editar=${escenaMarcadorActual.diseno_id}`}>🎨 Personalizar</Link>}
@@ -1287,6 +1318,15 @@ export default function Mesa({ partidoId, embebido = false, onPartidoCambio }) {
               del partido completo (faltasLocal/Visita) sigue existiendo
               en el estado por si hace falta en otro lado, pero ya no se
               muestra como el contador de "F" en ningún lugar. */}
+          {tiroPendiente && (
+            <SelectorCancha
+              titulo={`${tiroPendiente.tipo === 'PUNTO' ? `+${tiroPendiente.payload.puntos}` : `${tiroPendiente.payload.puntos}P fallado`} · ${tiroPendiente.jugador ? `#${tiroPendiente.jugador.dorsal ?? '–'} ${tiroPendiente.jugador.nombre}` : tiroPendiente.equipo.nombre}`}
+              puntos={tiroPendiente.payload.puntos}
+              color={tiroPendiente.equipo.color}
+              onElegir={(ubicacion) => { emitirAccion(tiroPendiente.tipo, { ...tiroPendiente.payload, ubicacion }); setTiroPendiente(null); }}
+              onOmitir={() => { emitirAccion(tiroPendiente.tipo, tiroPendiente.payload); setTiroPendiente(null); }}
+            />
+          )}
           {pro ? (
             <MesaPro
               partido={partido}
@@ -1298,6 +1338,10 @@ export default function Mesa({ partidoId, embebido = false, onPartidoCambio }) {
               setEquipoActivo={setEquipoActivo}
               setJugadorSeleccionadoId={setJugadorSeleccionadoId}
               emitirAccion={emitirAccion}
+              emitirConCancha={emitirConCancha}
+              cancha2d={cancha2d}
+              alternarCancha2d={alternarCancha2d}
+              ver={verSecciones}
               setAccionPendiente={setAccionPendiente}
               solicitarTimeout={solicitarTimeout}
               setModalQuinteto={setModalQuinteto}
@@ -1313,7 +1357,7 @@ export default function Mesa({ partidoId, embebido = false, onPartidoCambio }) {
           <div className="mv-scorebar">
             <div className={`mv-equipo-box ${destacarTimeoutLocal ? 'mv-box-destacado' : ''}`} style={{ border: `1px solid ${partido.equipoLocal.color}88`, background: `${partido.equipoLocal.color}14` }}>
               <div className="mv-equipo-fila">
-                <BotonTimeout restantes={partido.timeoutsLocal} destacado={destacarTimeoutLocal} onClick={() => solicitarTimeout('local')} />
+                {verSecciones.tiempos && <BotonTimeout restantes={partido.timeoutsLocal} destacado={destacarTimeoutLocal} onClick={() => solicitarTimeout('local')} />}
                 {partido.equipoLocal.logo_url && <img className="mv-equipo-logo" src={partido.equipoLocal.logo_url} alt="" />}
                 <div className="mv-equipo-nombres">
                   <span className="mv-equipo-etiqueta" style={{ color: partido.equipoLocal.color }}>LOCAL {partido.posesion === 'local' && '◀'}</span>
@@ -1371,7 +1415,7 @@ export default function Mesa({ partidoId, embebido = false, onPartidoCambio }) {
                   <span className="mv-equipo-nombre">{partido.equipoVisita.nombre}</span>
                 </div>
                 {partido.equipoVisita.logo_url && <img className="mv-equipo-logo" src={partido.equipoVisita.logo_url} alt="" />}
-                <BotonTimeout restantes={partido.timeoutsVisita} destacado={destacarTimeoutVisita} onClick={() => solicitarTimeout('visita')} />
+                {verSecciones.tiempos && <BotonTimeout restantes={partido.timeoutsVisita} destacado={destacarTimeoutVisita} onClick={() => solicitarTimeout('visita')} />}
               </div>
               <div className="mv-equipo-pie">
                 <FaltasEquipoCorregibles
@@ -1395,7 +1439,7 @@ export default function Mesa({ partidoId, embebido = false, onPartidoCambio }) {
                 <button type="button" className="mv-btn-nomina" onClick={() => setModalConvocados('local')}>
                   🎽 {partido.convocadosLocalIds?.length ? `Convocados (${partido.convocadosLocalIds.length})` : 'Convocados: todos'}
                 </button>
-                <button type="button" className="mv-btn-nomina" onClick={() => abrirNomina('local')}>+ Nómina</button>
+                <button type="button" className="mv-btn-nomina" onClick={() => abrirNomina('local')}>🔄 Equipo / nómina</button>
               </div>
               <div className="mv-split local">
                 <div className="mv-col exterior">
@@ -1486,7 +1530,7 @@ export default function Mesa({ partidoId, embebido = false, onPartidoCambio }) {
                 <button type="button" className="mv-btn-nomina" onClick={() => setModalConvocados('visita')}>
                   🎽 {partido.convocadosVisitaIds?.length ? `Convocados (${partido.convocadosVisitaIds.length})` : 'Convocados: todos'}
                 </button>
-                <button type="button" className="mv-btn-nomina" onClick={() => abrirNomina('visita')}>+ Nómina</button>
+                <button type="button" className="mv-btn-nomina" onClick={() => abrirNomina('visita')}>🔄 Equipo / nómina</button>
               </div>
               <div className="mv-split">
                 <div className="mv-col interior">
@@ -1595,7 +1639,7 @@ export default function Mesa({ partidoId, embebido = false, onPartidoCambio }) {
           <div className="tarjeta mv-copiar-nomina">
             <div className="fila-form" style={{ flexWrap: 'wrap' }}>
               <button type="button" className="btn-primario" onClick={() => setModalElegirEquipo(true)}>
-                📋 Elegir nómina guardada
+                🔄 Elegir equipo guardado
               </button>
               {rosterJuego[modalNomina].length > 0 && (
                 <button type="button" className="btn-peligro-suave" onClick={() => quitarNominaEnMesa(modalNomina)}>
