@@ -257,6 +257,12 @@
 }
 .mv-periodo-label { margin: 4px 0 0; color: #fff; font-size: 13px; }
 .mv-centro .mv-btn-posesion { margin-top: 6px; }
+.mv-posesion-lados { display: flex; gap: 6px; margin-top: 6px; justify-content: center; }
+.mv-posesion-lado {
+  min-height: 40px; padding: 6px 12px; border-radius: 999px; border: 2px solid; cursor: pointer;
+  background: transparent; color: inherit; font-weight: 800; font-size: 13px; opacity: .6;
+}
+.mv-posesion-lado.activo { opacity: 1; box-shadow: 0 0 0 3px rgba(255,255,255,.25); }
 .mv-btn-posesion {
   background: var(--mv-azul-marino); color: #fff; border: 1px solid rgba(0,122,255,.16);
   border-radius: 999px; padding: 6px 14px; cursor: pointer; flex-shrink: 0; font-size: 13px;

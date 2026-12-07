@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useRelojPosesion, formatearPosesion, contrasteTexto } from '../marcadores/utils';
-import { RelojLectura, etiquetaPeriodo } from './mesaPiezas';
+import { RelojLectura, etiquetaPeriodo, BotonesPosesion } from './mesaPiezas';
 import './mesaPro.css';
 
 // Mesa "Pro": filas de jugadores a los costados y una botonera grande al
@@ -227,7 +227,9 @@ export default function MesaPro({
             <Posesion partido={partido} onFijar={(segundos) => emitirAccion('POSESION_FIJAR', { segundos })} />
           </div>
           <div className="mp-herramientas">
-            <button type="button" className="mp-mini mp-flecha" onClick={() => emitirAccion('POSESION_TOGGLE')} title="Cambiar flecha de posesión alterna">◂ L · V ▸ Flecha</button>
+            {ver.posesionLados
+              ? <BotonesPosesion partido={partido} emitirAccion={emitirAccion} />
+              : <button type="button" className="mp-mini mp-flecha" onClick={() => emitirAccion('POSESION_TOGGLE')} title="Cambiar flecha de posesión alterna">◂ L · V ▸ Flecha</button>}
             <button type="button" className={`mp-mini ${cancha2d ? 'activo' : ''}`} onClick={alternarCancha2d} aria-pressed={cancha2d} title="Marcar en la cancha desde dónde fue cada tiro">📍 Cancha 2D {cancha2d ? 'ON' : 'OFF'}</button>
           </div>
           <div className="mp-periodos">

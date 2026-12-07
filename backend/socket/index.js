@@ -529,6 +529,11 @@ export function registrarSocketPartidos(io) {
           case 'POSESION_TOGGLE':
             actualizado = await alternarPosesion(partido);
             break;
+          // Fija la flecha en un lado (idempotente: dos toques rápidos no la dan vuelta dos veces).
+          case 'POSESION_LADO':
+            if (!EQUIPOS_VALIDOS.includes(payload.equipo)) throw new Error('Equipo inválido');
+            actualizado = partido.posesion === payload.equipo ? partido : await alternarPosesion(partido);
+            break;
           case 'RELOJ_INICIAR':
             actualizado = await iniciarReloj(partido, Number.isFinite(Number(payload.segundos)) && payload.segundos !== null && payload.segundos !== undefined ? Number(payload.segundos) : null);
             partidosConRelojActivo.set(actualizado.id, publicToken);
