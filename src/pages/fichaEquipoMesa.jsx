@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { api } from '../api/client';
 import SelectorLogo from '../components/SelectorLogo';
+import { sugerirLogoUrl } from '../components/EquipoFicha';
 
 // Mesa → nómina de un lado: nombre, color y logo del equipo se eligen acá (y solo acá).
 // Una nómina rápida (borrador) no se guarda nunca sola: "Guardar en base de equipos" es
@@ -12,6 +13,8 @@ export default function FichaEquipoMesa({ equipo, partidoId, roster, onGuardado 
   const [categoria, setCategoria] = useState(equipo.categoria || '');
   const [rama, setRama] = useState(equipo.rama || '');
   const [logos, setLogos] = useState([]);
+  // Si el usuario elige un logo a mano, ya no se reemplaza por el sugerido según el nombre.
+  const [logoTocado, setLogoTocado] = useState(false);
   const [ocupado, setOcupado] = useState(false);
   const [mensaje, setMensaje] = useState('');
   const [error, setError] = useState('');
@@ -24,9 +27,25 @@ export default function FichaEquipoMesa({ equipo, partidoId, roster, onGuardado 
     setLogoUrl(equipo.logo_url || '');
     setCategoria(equipo.categoria || '');
     setRama(equipo.rama || '');
+    setLogoTocado(false);
     setMensaje('');
     setError('');
   }, [equipo.id]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Equipo sin logo y hay uno subido con su nombre: se asocia solo (queda en el equipo y en pantalla).
+  useEffect(() => {
+    if (equipo.logo_url || !logos.length || ['Local', 'Visita'].includes(equipo.nombre)) return;
+    const url = sugerirLogoUrl(equipo.nombre, logos);
+    if (!url) return;
+    setLogoUrl(url);
+    api.actualizarEquipo(equipo.id, { logo_url: url }).then(() => setMensaje('Logo asociado automáticamente ✓')).catch(() => {});
+  }, [equipo.id, logos.length]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const cambiarNombre = (v) => {
+    setNombre(v);
+    const url = logoTocado ? '' : sugerirLogoUrl(v, logos);
+    if (url) setLogoUrl(url);
+  };
 
   const cambios = nombre.trim() !== equipo.nombre || color !== (equipo.color || '#0a84ff') || (logoUrl || '') !== (equipo.logo_url || '');
   const temporales = roster.filter((j) => j.temporal).length;
@@ -68,7 +87,7 @@ export default function FichaEquipoMesa({ equipo, partidoId, roster, onGuardado 
       <form className="fila-form" style={{ flexWrap: 'wrap', alignItems: 'flex-end' }} onSubmit={aplicar}>
         <label style={{ flex: '1 1 180px' }}>
           Nombre
-          <input value={nombre} maxLength={60} onChange={(e) => setNombre(e.target.value)} />
+          <input value={nombre} maxLength={60} onChange={(e) => cambiarNombre(e.target.value)} />
         </label>
         <label style={{ width: 70 }}>
           Color
@@ -76,7 +95,7 @@ export default function FichaEquipoMesa({ equipo, partidoId, roster, onGuardado 
         </label>
         <div style={{ flex: '1 1 220px' }}>
           <span style={{ fontSize: 13 }}>Logo</span>
-          <SelectorLogo categoria="normal" logos={logos} value={logoUrl} onChange={setLogoUrl} onLogoSubido={(l) => setLogos((prev) => [l, ...prev])} />
+          <SelectorLogo categoria="normal" logos={logos} value={logoUrl} onChange={(v) => { setLogoUrl(v); setLogoTocado(true); }} onLogoSubido={(l) => setLogos((prev) => [l, ...prev])} />
         </div>
         <button type="submit" className="btn-secundario" disabled={ocupado || !cambios}>Aplicar</button>
       </form>

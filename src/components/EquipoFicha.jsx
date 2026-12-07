@@ -86,7 +86,7 @@ function etiquetaEquipoGuardado(e) {
 
 // Sugiere un logo de la biblioteca cuyo nombre contiene (o está contenido
 // en) el nombre tipeado — best-effort, siempre se puede cambiar a mano.
-function sugerirLogoUrl(nombre, logos) {
+export function sugerirLogoUrl(nombre, logos) {
   const limpio = (nombre || '').trim().toLowerCase();
   if (!limpio) return '';
   const encontrado = logos.find((l) => {
