@@ -244,7 +244,7 @@
 
 /* Cancha 2D (ventana para marcar el tiro y mapa de tiros) */
 .cancha2d-caja {
-  position: relative; width: min(92vw, 560px); max-height: 92vh; overflow: auto;
+  position: relative; width: min(94vw, 720px); max-height: 92vh; overflow: auto;
   display: flex; flex-direction: column; gap: 10px; padding: 16px; border-radius: 20px;
   background: #0f1630; color: #f1f4ff; box-shadow: 0 20px 60px rgba(0,0,0,.5);
 }
@@ -256,8 +256,14 @@
 .cancha2d-marca-onda { fill: rgba(225, 6, 0, .25); stroke: #e10600; stroke-width: 6; animation: cancha2d-onda 1.2s ease-out infinite; transform-box: fill-box; transform-origin: center; }
 @keyframes cancha2d-onda { from { transform: scale(.5); opacity: 1; } to { transform: scale(1.3); opacity: 0; } }
 @media (prefers-reduced-motion: reduce) { .cancha2d-marca-onda { animation: none; } }
-.cancha2d-acciones { display: flex; gap: 8px; justify-content: space-between; }
-.cancha2d-confirmar { background: #16a34a !important; color: #fff !important; font-size: 16px; padding-inline: 22px; }
+/* Cancha a la izquierda, botón grande de confirmar a la derecha (un toque marca, otro registra). */
+.cancha2d-cuerpo { display: flex; gap: 10px; align-items: stretch; }
+.cancha2d-cuerpo .cancha2d-svg { flex: 1; min-width: 0; }
+.cancha2d-lado { display: flex; flex-direction: column; gap: 8px; width: 130px; flex-shrink: 0; }
+.cancha2d-lado .mv-pill { justify-content: center; text-align: center; }
+.cancha2d-confirmar { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; background: #16a34a !important; color: #fff !important; font-size: 28px; padding: 10px; border-radius: 14px !important; }
+.cancha2d-confirmar span { font-size: 15px; line-height: 1.15; }
+.cancha2d-confirmar.cancha2d-aviso { background: #d97706 !important; }
 .cancha2d-confirmar:disabled { opacity: .4; }
 .cancha2d-mapa { margin: 0 0 12px; max-width: 420px; }
 .cancha2d-mapa svg { width: 100%; height: auto; border-radius: 10px; display: block; }

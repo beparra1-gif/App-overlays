@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { COLORES_POR_DEFECTO } from './coloresPorDefecto';
 
 // Bajo el minuto (minutos === 0) y con un valor NO entero (ver useRelojVivo,
 // más abajo — el resto de la app sigue mandando enteros, que caen en la
@@ -866,10 +867,12 @@ export function paletaDeCaja(caja) {
 // Colores base de una capa (nómina, estadísticas, anuncios, intertanto): los
 // del tablero real en pantalla. Lo elegido a mano (estiloTema/estiloTemaCapa)
 // se aplica después y manda.
-export function varsPaletaTablero(caja) {
-  const p = caja?.paleta;
-  if (!p) return {};
+export function varsPaletaTablero(caja, plantillaId) {
+  const p = caja?.paleta || {};
+  // El acento propio del diseño (no el amarillo genérico de respaldo de cada capa).
+  const banner = plantillaId && COLORES_POR_DEFECTO[idBasePlantilla(plantillaId)]?.banner;
   return {
+    ...(banner ? { '--pm-banner': banner } : {}),
     ...(p.fondo ? { '--pm-tablero': p.fondo } : {}),
     ...(p.texto ? { '--pm-texto': p.texto, '--pm-marcador': p.texto } : {}),
   };

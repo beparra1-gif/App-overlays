@@ -146,7 +146,7 @@ export default function VistaIntertanto({ partido, tema = {}, plantillaId, salie
   // elegido a mano (colores del marcador o del Intertanto) va encima y manda.
   const p = caja?.paleta;
   const estilo = {
-    ...varsPaletaTablero(caja),
+    ...varsPaletaTablero(caja, plantillaId),
     ...(p ? { '--it-radio': p.radio, '--it-borde': p.borde, '--it-textura': p.textura } : {}),
     ...estiloTema(tema),
     ...estiloTemaCapa(tema, 'estadisticas'),

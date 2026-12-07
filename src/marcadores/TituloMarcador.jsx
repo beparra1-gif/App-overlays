@@ -1,4 +1,4 @@
-import { estiloTema, fuenteEfectiva, hexConAlpha, familiaDePlantilla } from './utils';
+import { estiloTema, fuenteEfectiva, hexConAlpha, familiaDePlantilla, varsPaletaTablero } from './utils';
 import { soporteDePlantilla } from './soporte';
 import './titulo.css';
 
@@ -28,6 +28,7 @@ export default function TituloMarcador({ config, plantillaId, caja, suprimir = f
     inset: 0,
     display: 'flex',
     pointerEvents: 'none',
+    ...varsPaletaTablero(caja, plantillaId),
     ...estiloTema(config),
     '--pm-fuente': fuenteEfectiva(config, plantillaId),
     justifyContent: 'flex-start',

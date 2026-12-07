@@ -120,7 +120,7 @@ export default function VistaEstadisticas({ partido, config = {}, tema, plantill
   // Nómina (ver nominaOffsetY en VistaNomina.jsx).
   const offsetY = Number(tema?.estadisticasOffsetY) || 0;
   const estilo = {
-    ...varsPaletaTablero(caja), ...estiloTema(tema), ...estiloTemaCapa(tema, 'estadisticas'), ...estiloUbicacion(ubicacion),
+    ...varsPaletaTablero(caja, plantillaId), ...estiloTema(tema), ...estiloTemaCapa(tema, 'estadisticas'), ...estiloUbicacion(ubicacion),
     '--pm-fuente': fuenteEfectiva(tema, plantillaId),
     ...(offsetY ? { transform: `translateY(${offsetY}px)` } : {}),
   };

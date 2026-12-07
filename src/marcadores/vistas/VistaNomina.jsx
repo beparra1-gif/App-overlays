@@ -135,7 +135,7 @@ export default function VistaNomina({ partido, modo = 'ambos', claveAnimacion = 
   // sin tener que elegir un preset distinto para cada corrimiento chico.
   const offsetY = Number(config?.nominaOffsetY) || 0;
   const estilo = {
-    ...varsPaletaTablero(caja), ...estiloTema(config), ...estiloTemaCapa(config, 'nomina'),
+    ...varsPaletaTablero(caja, plantillaId), ...estiloTema(config), ...estiloTemaCapa(config, 'nomina'),
     alignItems, justifyContent, '--pm-fuente': fuenteEfectiva(config, plantillaId),
     '--nomina-foto-tamano': `${fotoTamano}px`,
     '--nomina-foto-pos': `${fotoPosX}% ${fotoPosY}%`,

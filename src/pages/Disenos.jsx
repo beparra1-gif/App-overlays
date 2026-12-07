@@ -537,7 +537,7 @@ function SelectorColor({ etiqueta, valor, alpha, porDefecto, onCambiarColor, onC
           <span className="selector-color-hex">{hex}</span>
         </div>
       </div>
-      <CampoRango etiqueta="Transparencia" valor={Number.isFinite(alpha) ? alpha : 100} min={10} max={100} onChange={onCambiarAlpha} />
+      <CampoRango etiqueta="Transparencia" valor={Number.isFinite(alpha) ? alpha : 100} min={10} max={100} onChange={(v) => { if (!valor) onCambiarColor(porDefecto); onCambiarAlpha(v); }} />
     </div>
   );
 }
