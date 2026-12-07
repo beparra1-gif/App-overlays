@@ -1154,6 +1154,7 @@ export default function Mesa({ partidoId, embebido = false, onPartidoCambio }) {
                 )}
                 <button className="mv-pill" onClick={alternarPantallaCompleta}>{enPantallaCompleta ? '✕ Salir' : '⛶ Pantalla completa'}</button>
                 <button className={`mv-pill mv-btn-config ${verConfig ? 'activa' : ''}`} onClick={() => setVerConfig(true)} title="Configuración de la mesa">⚙ Configuración</button>
+                <button className="mv-pill mv-pill-peligro mv-btn-finalizar" onClick={finalizarPartido} title="Finalizar el partido (después se puede reiniciar con el mismo enlace)">⏹ Finalizar</button>
               </div>
             </div>
           ) : (

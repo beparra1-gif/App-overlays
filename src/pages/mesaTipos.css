@@ -790,3 +790,12 @@
 .mv-teclado-teclas { display: flex; flex-wrap: wrap; gap: 4px; justify-content: flex-end; }
 .mv-teclado-tecla { border: 0; background: rgba(255,255,255,.1); color: inherit; border-radius: 8px; padding: 2px 6px; font-size: 11px; cursor: pointer; }
 .mv-teclado-tecla kbd { font-family: inherit; font-weight: 800; }
+
+/* Barra de arriba: "En pantalla" cede espacio para que Conectado y Finalizar se vean siempre. */
+.mv-barra-app > .mv-aire { flex: 1 1 200px; }
+.mv-barra-rapida { flex: 0 1 auto; min-width: 0; }
+.mv-barra-rapida .mv-btn-finalizar { flex: none; }
+@media (max-width: 1100px) { .mv-barra-rapida .mv-deshacer { max-width: 150px; } }
+/* Si igual no entra (pantallas chicas), los botones bajan a otra fila en vez de salirse. */
+.mv-barra-app, .mv-barra-rapida { flex-wrap: wrap; }
+.mv-barra-rapida { justify-content: flex-end; }
