@@ -1,10 +1,11 @@
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { api, getToken } from '../api/client';
 import { crearSocket } from '../socket';
 import EquipoRoster from '../components/EquipoRoster';
 import PanelMarcadorCamara from '../components/PanelMarcadorCamara';
-import { ATAJOS_MESA, sonarBocina, useAtajosMesa } from './mesaAyudas';
+import { sonarBocina } from './mesaAyudas';
+import { useTecladoMesa, leerTeclado, ConfigTeclado } from './mesaTeclado';
 import {
   TEMAS_MESA,
   TIPOS_MESA,
@@ -88,6 +89,11 @@ export default function Mesa({ partidoId, embebido = false, onPartidoCambio }) {
   // scroll de página; "Pantalla completa" solo suma esconder la barra del navegador.
   const modoApp = !embebido || enPantallaCompleta;
   const [verConfig, setVerConfig] = useState(false);
+  // Teclado / deck (de cada tablet): tecla física → acción.
+  const [mapaTeclado, setMapaTeclado] = useState(leerTeclado);
+  const cambiarMapaTeclado = useCallback((m) => { setMapaTeclado(m); try { localStorage.setItem('mesa_teclado', JSON.stringify(m)); } catch { /* opcional */ } }, []);
+  const [avisoTecla, setAvisoTecla] = useState(null);
+  const [dorsalTecla, setDorsalTecla] = useState(null);
   // Interruptor manual, independiente de Nómina/Estadísticas — decide si el
   // marcador se ve o no en la transmisión AHORA MISMO, a criterio de quien
   // maneja la Mesa (por ejemplo, apagarlo en un corte publicitario). No se
@@ -480,14 +486,62 @@ export default function Mesa({ partidoId, embebido = false, onPartidoCambio }) {
   };
   // Teclado: solo con la Mesa en vivo a la vista (también embebida en "Juego en vivo").
   // getClientRects (no offsetParent): en pantalla completa el tablero es position:fixed y offsetParent da null.
-  useAtajosMesa(() => Boolean(partido?.estado === 'en_curso' && mesaEnVivoRef.current?.getClientRects().length), {
-    reloj: () => emitirAccion(partido.relojCorriendo ? 'RELOJ_PAUSAR' : 'RELOJ_INICIAR'),
-    puntos: (n) => emitirAccion('PUNTO', { equipo: equipoActivo, jugadorId: jugadorSeleccionadoId || null, puntos: n }),
-    falta: () => emitirAccion('FALTA', { equipo: equipoActivo, jugadorId: jugadorSeleccionadoId || null, tipoFalta: 'personal' }),
-    timeout: () => emitirAccion('TIMEOUT', { equipo: equipoActivo }),
-    equipo: (e) => { setEquipoActivo(e); setJugadorSeleccionadoId(null); },
-    deshacer: deshacerUltima,
+  // Cada acción del deck devuelve el texto del aviso que se muestra en pantalla.
+  const ejecutarTecla = (id, dato) => {
+    const eq = equipoActivo;
+    const equipoObj = eq === 'local' ? partido.equipoLocal : partido.equipoVisita;
+    const jugador = rosterJuego[eq].find((j) => j.id === jugadorSeleccionadoId);
+    const quien = jugador ? `#${jugador.dorsal ?? '–'} ${jugador.nombre}` : equipoObj.nombre;
+    const jugada = (tipo, extra, texto) => { emitirConCancha(tipo, { equipo: eq, jugadorId: jugador?.id ?? null, ...extra }); return `${texto} · ${quien}`; };
+    const activar = (lado) => { setEquipoActivo(lado); setJugadorSeleccionadoId(null); return `Equipo activo: ${(lado === 'local' ? partido.equipoLocal : partido.equipoVisita).nombre}`; };
+    const acciones = {
+      local: () => activar('local'),
+      visita: () => activar('visita'),
+      elegirDorsal: () => {
+        const j = rosterJuego[eq].find((x) => String(x.dorsal) === String(Number(dato)));
+        if (!j) return `No hay #${dato} en ${equipoObj.nombre}`;
+        if (!enCanchaDelEquipo(eq).some((x) => x.id === j.id)) return `#${j.dorsal} ${j.nombre} está en la banca`;
+        setJugadorSeleccionadoId(j.id);
+        return `Jugador: #${j.dorsal} ${j.nombre}`;
+      },
+      p1: () => jugada('PUNTO', { puntos: 1 }, '+1'),
+      p2: () => jugada('PUNTO', { puntos: 2 }, '+2'),
+      p3: () => jugada('PUNTO', { puntos: 3 }, '+3'),
+      f2: () => jugada('TIRO_FALLADO', { puntos: 2 }, '2P fallado'),
+      f3: () => jugada('TIRO_FALLADO', { puntos: 3 }, '3P fallado'),
+      falta: () => jugada('FALTA', { tipoFalta: 'personal' }, 'Falta personal'),
+      tecnica: () => jugada('FALTA', { tipoFalta: 'tecnica' }, 'Falta técnica'),
+      antideportiva: () => jugada('FALTA', { tipoFalta: 'antideportiva' }, 'Falta antideportiva'),
+      descalificante: () => jugada('FALTA', { tipoFalta: 'descalificante' }, 'Falta descalificante'),
+      banca: () => { emitirAccion('FALTA', { equipo: eq, jugadorId: null, tipoFalta: 'tecnica_banco' }); return `Falta DT / Banca · ${equipoObj.nombre}`; },
+      rebOf: () => jugada('REBOTE', { tipoRebote: 'ofensivo' }, 'Rebote ofensivo'),
+      rebDef: () => jugada('REBOTE', { tipoRebote: 'defensivo' }, 'Rebote defensivo'),
+      asistencia: () => jugada('ASISTENCIA', {}, 'Asistencia'),
+      robo: () => jugada('ROBO', {}, 'Robo'),
+      tapon: () => jugada('TAPON', {}, 'Tapón'),
+      perdida: () => jugada('PERDIDA', {}, 'Pérdida'),
+      reloj: () => { emitirAccion(partido.relojCorriendo ? 'RELOJ_PAUSAR' : 'RELOJ_INICIAR'); return partido.relojCorriendo ? 'Reloj en pausa' : 'Reloj en marcha'; },
+      masSeg: () => { emitirAccion('RELOJ_AJUSTAR', { segundos: 1 }); return 'Reloj +1 s'; },
+      menosSeg: () => { emitirAccion('RELOJ_AJUSTAR', { segundos: -1 }); return 'Reloj −1 s'; },
+      pos24: () => { emitirAccion('POSESION_FIJAR', { segundos: 24 }); return 'Posesión 24'; },
+      pos14: () => { emitirAccion('POSESION_FIJAR', { segundos: 14 }); return 'Posesión 14'; },
+      timeout: () => { emitirAccion('TIMEOUT', { equipo: eq }); return `Tiempo muerto · ${equipoObj.nombre}`; },
+      deshacer: () => { deshacerUltima(); return 'Deshacer'; },
+    };
+    const texto = acciones[id]?.();
+    if (texto) setAvisoTecla({ texto, n: Date.now() });
+  };
+  useTecladoMesa({
+    activo: () => Boolean(partido?.estado === 'en_curso' && !verConfig && mesaEnVivoRef.current?.getClientRects().length),
+    mapa: mapaTeclado,
+    ejecutar: ejecutarTecla,
+    onDorsal: setDorsalTecla,
   });
+  useEffect(() => {
+    if (!avisoTecla) return undefined;
+    const t = setTimeout(() => setAvisoTecla(null), 1400);
+    return () => clearTimeout(t);
+  }, [avisoTecla]);
   const destacarTimeoutLocal = useDestaque(partido?.timeoutsLocal);
   const destacarTimeoutVisita = useDestaque(partido?.timeoutsVisita);
   // Pulso breve cada vez que cambia el marcador (anotó, o se corrigió a
@@ -1117,12 +1171,8 @@ export default function Mesa({ partidoId, embebido = false, onPartidoCambio }) {
             <button className={`mv-pill ${ladoControl !== 'centro' ? 'activa' : ''}`} onClick={alternarLadoControl} title="Columna de control entre Local y Visita, a la derecha o a la izquierda (tocá para cambiar)">
               ✋ Control {etiquetaLadoControl}
             </button>
-            <button className={`mv-pill ${verAtajos ? 'activa' : ''}`} onClick={() => setVerAtajos((v) => !v)} title="Atajos de teclado">⌨️ Atajos</button>
-            {verAtajos && (
-              <div className="mv-atajos" role="note">
-                {ATAJOS_MESA.map(([tecla, que]) => <span key={tecla}><kbd>{tecla}</kbd> {que}</span>)}
-              </div>
-            )}
+            <button className={`mv-pill ${verAtajos ? 'activa' : ''}`} onClick={() => setVerAtajos((v) => !v)} title="Teclado numérico como deck: elegí qué hace cada tecla">⌨️ Teclado / deck</button>
+            {verAtajos && <ConfigTeclado mapa={mapaTeclado} onCambiar={cambiarMapaTeclado} />}
             {/* A diferencia de "Mesa simple" (navega a otra página, no tiene
                 sentido ofrecerlo adentro de "Juego en vivo" embebido), este
                 botón solo copia al portapapeles — no saca de la pantalla, así
@@ -1223,14 +1273,10 @@ export default function Mesa({ partidoId, embebido = false, onPartidoCambio }) {
                     {!partido.sincronizacionCamara?.activo ? '📷 Marcador: manual' : lectorEstado?.conectado ? '📷 Marcador por cámara ●' : '📷 Cámara sin señal'}
                   </button>
                   <button className={`mv-pill ${cancha2d ? 'activa' : ''}`} onClick={alternarCancha2d} title="Marcar en la cancha desde dónde fue cada tiro">📍 Cancha 2D: {cancha2d ? 'sí' : 'no'}</button>
-                  <button className={`mv-pill ${verAtajos ? 'activa' : ''}`} onClick={() => setVerAtajos((v) => !v)}>⌨️ Atajos</button>
+                  <button className={`mv-pill ${verAtajos ? 'activa' : ''}`} onClick={() => setVerAtajos((v) => !v)}>⌨️ Teclado / deck</button>
                   <button className="mv-pill" onClick={() => { setVerConfig(false); setMostrarGestionEscenas(true); }}>🎬 Escenas</button>
                 </div>
-                {verAtajos && (
-                  <div className="mv-config-atajos" role="note">
-                    {ATAJOS_MESA.map(([tecla, que]) => <span key={tecla}><kbd>{tecla}</kbd> {que}</span>)}
-                  </div>
-                )}
+                {verAtajos && <ConfigTeclado mapa={mapaTeclado} onCambiar={cambiarMapaTeclado} />}
                 <p className="mv-config-seccion">Partido</p>
                 <div className="mv-config-botones">
                   <button className="mv-pill" onClick={() => { setVerConfig(false); abrirNomina('local'); }}>🔄 Equipo local: {partido.equipoLocal.nombre}</button>
@@ -1318,6 +1364,13 @@ export default function Mesa({ partidoId, embebido = false, onPartidoCambio }) {
               del partido completo (faltasLocal/Visita) sigue existiendo
               en el estado por si hace falta en otro lado, pero ya no se
               muestra como el contador de "F" en ningún lugar. */}
+          {dorsalTecla !== null && (
+            <div className="mv-aviso-tecla dorsal" role="status">
+              Jugador # <b>{dorsalTecla || '_'}</b> · {(equipoActivo === 'local' ? partido.equipoLocal : partido.equipoVisita).nombre}
+              <small>Enter confirma · Esc cancela</small>
+            </div>
+          )}
+          {avisoTecla && dorsalTecla === null && <div key={avisoTecla.n} className="mv-aviso-tecla" role="status">⌨ {avisoTecla.texto}</div>}
           {tiroPendiente && (
             <SelectorCancha
               titulo={`${tiroPendiente.tipo === 'PUNTO' ? `+${tiroPendiente.payload.puntos}` : `${tiroPendiente.payload.puntos}P fallado`} · ${tiroPendiente.jugador ? `#${tiroPendiente.jugador.dorsal ?? '–'} ${tiroPendiente.jugador.nombre}` : tiroPendiente.equipo.nombre}`}

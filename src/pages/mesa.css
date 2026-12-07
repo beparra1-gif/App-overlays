@@ -832,7 +832,7 @@
   border-color: color-mix(in srgb, var(--primario) 55%, transparent);
   font-weight: 700;
 }
-.modal-resumen { width: min(760px, 94vw); max-height: 90vh; overflow: auto; display: flex; flex-direction: column; gap: 14px; }
+.modal-resumen { width: min(1180px, 96vw); max-height: 92vh; overflow: auto; display: flex; flex-direction: column; gap: 14px; }
 .modal-resumen > * { flex-shrink: 0; }
 .modal-resumen-cabecera { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
 .resumen-tabla-scroll { overflow-x: auto; }

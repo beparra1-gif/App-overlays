@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { api } from '../api/client';
-import TablaEstadisticas from '../components/TablaEstadisticas';
+import TablaEstadisticas, { descargarCsv, imprimirResumen } from '../components/TablaEstadisticas';
 
 const ETIQUETA_ESTADO = { prepartido: 'Sin empezar', en_curso: 'En curso', finalizado: 'Finalizado' };
 
@@ -14,33 +14,7 @@ function EscudoOChip({ logoUrl, color }) {
     : <span className="chip-color" style={{ background: color || '#8e8e93' }} />;
 }
 
-const COLUMNAS = [['dorsal', '#'], ['nombre', 'Jugador'], ['pts', 'PTS'], ['reb', 'REB'], ['ast', 'AST'], ['stl', 'ROB'], ['to', 'PÉR'], ['faltas', 'FAL'], ['minutos', 'MIN']];
-const filasDe = (equipo) => (equipo?.roster || []).map((j) => COLUMNAS.map(([k]) => (k === 'minutos' ? Math.round((j.segundosJugados ?? (j.minutos || 0) * 60) / 60) : j[k] ?? '')));
-
-// Excel: CSV con ";" y BOM (Excel en español lo abre con tildes y columnas bien).
-function descargarCsv(titulo, local, visita) {
-  const celda = (v) => `"${String(v ?? '').replace(/"/g, '""')}"`;
-  const lineas = [[titulo]];
-  for (const eq of [local, visita]) lineas.push([], [eq.nombre], COLUMNAS.map(([, et]) => et), ...filasDe(eq));
-  const csv = '﻿' + lineas.map((l) => l.map(celda).join(';')).join('\r\n');
-  const a = document.createElement('a');
-  a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }));
-  a.download = `${titulo.replace(/[^\w\s-]+/g, '').trim().replace(/\s+/g, '_') || 'estadisticas'}.csv`;
-  a.click();
-  URL.revokeObjectURL(a.href);
-}
-
-// PDF: una hoja simple lista para imprimir o "Guardar como PDF".
-function imprimir(titulo, local, visita) {
-  const esc = (v) => String(v ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
-  const tabla = (eq) => `<h2>${esc(eq.nombre)}</h2><table><tr>${COLUMNAS.map(([, et]) => `<th>${et}</th>`).join('')}</tr>${filasDe(eq).map((f) => `<tr>${f.map((v) => `<td>${esc(v)}</td>`).join('')}</tr>`).join('')}</table>`;
-  const w = window.open('', '_blank');
-  if (!w) return;
-  w.document.write(`<!doctype html><meta charset="utf-8"><title>${esc(titulo)}</title><style>body{font-family:system-ui,sans-serif;margin:24px;color:#111}h1{font-size:20px}h2{font-size:16px;margin:18px 0 6px}table{border-collapse:collapse;width:100%;font-size:13px}th,td{border:1px solid #ccc;padding:4px 6px;text-align:center}td:nth-child(2),th:nth-child(2){text-align:left}</style><h1>${esc(titulo)}</h1>${tabla(local)}${tabla(visita)}<script>window.onload=()=>window.print()<\/script>`);
-  w.document.close();
-}
-
-function ModalEstadisticas({ titulo, equipoLocal, equipoVisita, onCerrar }) {
+function ModalEstadisticas({ titulo, partido, onCerrar }) {
   useEffect(() => {
     const tecla = (e) => { if (e.key === 'Escape') onCerrar(); };
     document.addEventListener('keydown', tecla);
@@ -48,12 +22,12 @@ function ModalEstadisticas({ titulo, equipoLocal, equipoVisita, onCerrar }) {
   }, [onCerrar]);
   return (
     <div className="modal-fondo" onClick={onCerrar}>
-      <div className="tarjeta modal-caja" style={{ width: 'min(640px, 92vw)' }} onClick={(e) => e.stopPropagation()}>
+      <div className="tarjeta modal-caja modal-estadisticas" onClick={(e) => e.stopPropagation()}>
         <h3>{titulo}</h3>
-        <TablaEstadisticas equipoLocal={equipoLocal} equipoVisita={equipoVisita} />
+        <TablaEstadisticas equipoLocal={partido.equipoLocal} equipoVisita={partido.equipoVisita} />
         <div className="fila-form" style={{ justifyContent: 'center', margin: '10px 0 0' }}>
-          <button className="btn-secundario" onClick={() => descargarCsv(titulo, equipoLocal, equipoVisita)}>⬇ Excel (CSV)</button>
-          <button className="btn-secundario" onClick={() => imprimir(titulo, equipoLocal, equipoVisita)}>🖨 Imprimir / PDF</button>
+          <button className="btn-secundario" onClick={() => descargarCsv(partido)}>⬇ Excel (CSV)</button>
+          <button className="btn-secundario" onClick={() => imprimirResumen(partido)}>🖨 Imprimir / PDF</button>
           <button className="btn-secundario" onClick={onCerrar}>Cerrar</button>
         </div>
       </div>
@@ -85,8 +59,7 @@ export default function Partidos() {
       const { partido } = await api.obtenerPartido(p.id);
       setDetalle({
         titulo: `${partido.equipoLocal.nombre} ${partido.ptsLocal} — ${partido.ptsVisita} ${partido.equipoVisita.nombre}`,
-        equipoLocal: partido.equipoLocal,
-        equipoVisita: partido.equipoVisita,
+        partido,
       });
     } catch (err) {
       setError(err.message);
@@ -103,8 +76,7 @@ export default function Partidos() {
       const r = partido.resumen;
       setDetalle({
         titulo: `${r.equipoLocal.nombre} ${r.ptsLocal} — ${r.ptsVisita} ${r.equipoVisita.nombre}`,
-        equipoLocal: r.equipoLocal,
-        equipoVisita: r.equipoVisita,
+        partido: r,
       });
     } catch (err) {
       setError(err.message);
@@ -223,8 +195,7 @@ export default function Partidos() {
       {detalle && (
         <ModalEstadisticas
           titulo={detalle.titulo}
-          equipoLocal={detalle.equipoLocal}
-          equipoVisita={detalle.equipoVisita}
+          partido={detalle.partido}
           onCerrar={() => setDetalle(null)}
         />
       )}

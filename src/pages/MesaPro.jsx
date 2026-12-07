@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useRelojPosesion, formatearPosesion, contrasteTexto } from '../marcadores/utils';
 import { RelojLectura, etiquetaPeriodo } from './mesaPiezas';
 import './mesaPro.css';
@@ -149,6 +149,8 @@ export default function MesaPro({
 }) {
   const [colectivo, setColectivo] = useState(false);
   const wrapRef = useAltoVisible();
+  // Si se elige un jugador desde afuera (teclado/deck), deja de estar marcado «Colectivo».
+  useEffect(() => { if (jugadorSeleccionadoId != null) setColectivo(false); }, [jugadorSeleccionadoId]);
   const seleccion = { equipo: equipoActivo, jugadorId: jugadorSeleccionadoId, colectivo };
   const sinNomina = (lado) => rosterJuego[lado].length === 0;
   const hayDestino = colectivo || jugadorSeleccionadoId != null || sinNomina(equipoActivo);

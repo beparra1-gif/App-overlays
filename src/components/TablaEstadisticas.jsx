@@ -30,37 +30,102 @@ export const COLUMNAS_ESTADISTICAS = [
   ['TS%', (j) => { const v = tiroReal(j); return v == null ? '–' : `${Math.round(v)}%`; }],
 ];
 
-function TablaEquipo({ equipo }) {
+// Grupos de columnas (fila de encabezado de arriba) y qué columnas marcan al líder.
+const GRUPOS = [['', 3], ['Tiros (conv./intentos)', 3], ['Rebotes', 3], ['Juego', 5], ['Rendimiento', 4]];
+const LIDER = { PTS: (j) => j.pts, REB: (j) => j.reb, AST: (j) => j.ast, ROB: (j) => j.stl, TAP: (j) => j.blk, VAL: valoracion };
+const CAMPOS_TOTAL = ['pts', 'fg2m', 'fg2a', 'fg3m', 'fg3a', 'ftm', 'fta', 'reb', 'oreb', 'dreb', 'ast', 'stl', 'blk', 'to', 'faltas'];
+const SIN_TOTAL = new Set(['#', 'MIN', 'VAL/M']);
+const esCero = (v) => v === 0 || v === '0' || v === '0/0' || v === '–' || v === '+0' || v === '00:00';
+
+// Glosario: qué significa cada columna y cómo se calcula.
+export const GLOSARIO = [
+  ['PTS', 'Puntos', 'Total de puntos anotados (dobles × 2 + triples × 3 + tiros libres × 1).'],
+  ['2P', 'Tiros de 2', 'Dobles convertidos / intentados. Ej.: 3/5 = metió 3 de 5.'],
+  ['3P', 'Tiros de 3', 'Triples convertidos / intentados.'],
+  ['TL', 'Tiros libres', 'Libres convertidos / intentados (cada uno vale 1 punto).'],
+  ['REB', 'Rebotes', 'Total de rebotes = ofensivos + defensivos.'],
+  ['RO', 'Rebote ofensivo', 'Rebote tomado en el aro rival: da una nueva posesión.'],
+  ['RD', 'Rebote defensivo', 'Rebote tomado en el propio aro después de un tiro fallado del rival.'],
+  ['AST', 'Asistencias', 'Pase que termina directamente en un doble o triple de un compañero.'],
+  ['ROB', 'Robos', 'Balón recuperado al rival (intercepción o quite).'],
+  ['TAP', 'Tapones', 'Tiro del rival bloqueado.'],
+  ['PÉR', 'Pérdidas', 'Balón perdido sin tirar (pase malo, pasos, dobles, campo atrás, etc.).'],
+  ['FAL', 'Faltas', 'Faltas cometidas por el jugador (personales, técnicas y antideportivas). Con 5 queda fuera del partido.'],
+  ['MIN', 'Minutos', 'Tiempo en cancha con el reloj corriendo (mm:ss).'],
+  ['VAL', 'Valoración', 'Resume el aporte en un número (fórmula FIBA): PTS + REB + AST + ROB + TAP − tiros de campo fallados − libres fallados − pérdidas. Ej.: 10 pts, 5 reb, 2 ast, 1 robo, 3 tiros fallados y 2 pérdidas → 10 + 5 + 2 + 1 − 3 − 2 = +13. Las faltas no restan.'],
+  ['VAL/M', 'Valoración por minuto', 'VAL dividida por los minutos jugados: compara a quien jugó poco con quien jugó mucho. Solo con 1 minuto o más.'],
+  ['TS%', 'Tiro real (True Shooting)', 'Eficiencia de tiro contando dobles, triples y libres: PTS ÷ (2 × (tiros de campo intentados + 0,44 × libres intentados)). Un triple vale más, por eso 1 de 1 en triples da 150%. Referencia: 50% normal, 60% o más muy bueno.'],
+];
+const AYUDA = Object.fromEntries(GLOSARIO.map(([sigla, nombre]) => [sigla, nombre]));
+
+export function GlosarioEstadisticas() {
   return (
-    <div style={{ marginBottom: 16, overflowX: 'auto' }}>
-      <strong>{equipo.nombre}</strong>
-      <table style={{ width: '100%', fontSize: 13, borderCollapse: 'collapse', marginTop: 6 }}>
-        <thead>
-          <tr className="texto-tenue">
-            {COLUMNAS_ESTADISTICAS.map(([t]) => <th key={t} style={t === 'Jugador' ? { textAlign: 'left' } : undefined}>{t}</th>)}
-          </tr>
-        </thead>
-        <tbody>
-          {equipo.roster.map((j) => (
-            <tr key={j.id}>
-              {COLUMNAS_ESTADISTICAS.map(([t, valor]) => <td key={t} style={t === 'Jugador' ? { textAlign: 'left', whiteSpace: 'nowrap' } : undefined}>{valor(j)}</td>)}
-            </tr>
-          ))}
-          {equipo.roster.length === 0 && (
-            <tr><td colSpan={COLUMNAS_ESTADISTICAS.length} className="texto-tenue">Sin jugadores con minutos registrados.</td></tr>
+    <details className="te-glosario">
+      <summary>📖 Glosario: qué significa cada columna</summary>
+      <dl>
+        {GLOSARIO.map(([sigla, nombre, texto]) => (
+          <div key={sigla}><dt><b>{sigla}</b> · {nombre}</dt><dd>{texto}</dd></div>
+        ))}
+      </dl>
+    </details>
+  );
+}
+
+function TablaEquipo({ equipo }) {
+  const roster = equipo.roster || [];
+  const maximos = Object.fromEntries(Object.entries(LIDER).map(([t, f]) => [t, Math.max(0, ...roster.map((j) => Number(f(j)) || 0))]));
+  const total = Object.fromEntries(CAMPOS_TOTAL.map((c) => [c, roster.some((j) => j[c] != null) ? roster.reduce((a, j) => a + (Number(j[c]) || 0), 0) : null]));
+  total.nombre = 'Total jugadores';
+  return (
+    <section className="te-equipo" style={{ '--te-color': equipo.color || '#0a84ff' }}>
+      <h4 className="te-titulo">
+        {equipo.logo_url && <img src={equipo.logo_url} alt="" />}
+        <span>{equipo.nombre}</span>
+        <small title="Suma de los jugadores; las jugadas cargadas como Colectivo no entran acá">Jugadores: {total.pts ?? 0} pts · {total.reb ?? 0} reb · {total.ast ?? 0} ast</small>
+      </h4>
+      <div className="te-scroll">
+        <table className="te-tabla">
+          <thead>
+            <tr className="te-grupos">{GRUPOS.map(([g, n], i) => <th key={i} colSpan={n}>{g}</th>)}</tr>
+            <tr>{COLUMNAS_ESTADISTICAS.map(([t]) => <th key={t} title={AYUDA[t]} className={`te-c-${t === 'Jugador' ? 'jugador' : t === '#' ? 'dorsal' : 'n'}`}>{t}</th>)}</tr>
+          </thead>
+          <tbody>
+            {roster.map((j) => {
+              const jugo = (j.segundosJugados || 0) > 0 || valoracion(j) !== 0 || (j.faltas || 0) > 0;
+              return (
+                <tr key={j.id} className={jugo ? '' : 'te-sin-jugar'}>
+                  {COLUMNAS_ESTADISTICAS.map(([t, valor]) => {
+                    const v = valor(j);
+                    const lider = LIDER[t] && maximos[t] > 0 && Number(LIDER[t](j)) === maximos[t];
+                    const clase = t === 'Jugador' ? 'te-c-jugador' : t === '#' ? 'te-c-dorsal' : `te-c-n${t === 'PTS' ? ' te-pts' : ''}${lider ? ' te-lider' : ''}${esCero(v) ? ' te-cero' : ''}`;
+                    return <td key={t} className={clase}>{v}</td>;
+                  })}
+                </tr>
+              );
+            })}
+            {roster.length === 0 && (
+              <tr><td colSpan={COLUMNAS_ESTADISTICAS.length} className="texto-tenue">Sin jugadores con minutos registrados.</td></tr>
+            )}
+          </tbody>
+          {roster.length > 0 && (
+            <tfoot>
+              <tr>{COLUMNAS_ESTADISTICAS.map(([t, valor]) => <td key={t} className={t === 'Jugador' ? 'te-c-jugador' : t === '#' ? 'te-c-dorsal' : 'te-c-n'}>{SIN_TOTAL.has(t) ? '' : valor(total)}</td>)}</tr>
+            </tfoot>
           )}
-        </tbody>
-      </table>
-    </div>
+        </table>
+      </div>
+    </section>
   );
 }
 
 export default function TablaEstadisticas({ equipoLocal, equipoVisita }) {
   return (
-    <>
+    <div className="te-wrap">
+      <p className="te-leyenda">Tocá o pasá el dedo sobre una sigla para ver qué es. <b className="te-lider-muestra">Verde</b> = mejor del equipo. Gris = sin jugar.</p>
       <TablaEquipo equipo={equipoLocal} />
       <TablaEquipo equipo={equipoVisita} />
-    </>
+      <GlosarioEstadisticas />
+    </div>
   );
 }
 
