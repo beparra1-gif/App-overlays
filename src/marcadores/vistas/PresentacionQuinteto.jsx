@@ -3,7 +3,7 @@ import LogoEquipo from '../LogoEquipo';
 import CamisetaSvg from './CamisetaSvg';
 import '../presentacion.css';
 
-// Formatos de "Presentación del quinteto" además de la tarjeta clásica
+// Formatos de la presentación del equipo además de la tarjeta clásica
 // (ver VistaNomina). Todos reciben la lista acumulada de presentados: el
 // ÚLTIMO es quien se presenta ahora; el resto ya pasó y queda a la vista.
 const POSICIONES = [
@@ -28,6 +28,8 @@ export default function PresentacionQuinteto({ formato, equipo, presentados, con
   const actual = presentados[presentados.length - 1];
   const anteriores = presentados.slice(0, -1);
   const color = equipo.color || '#ffd60a';
+  // Se presenta el equipo entero (todos los dorsales), no solo el quinteto: el texto se puede cambiar en Diseños.
+  const titulo = (config?.presentacionTitulo || '').trim() || 'Nómina';
   const logo = <LogoEquipo equipo={equipo} config={config} className="pq-logo" contexto="nomina" />;
   const raiz = (contenido, extra = '') => (
     <div className={`${claseRaiz} pq-raiz pq-formato-${formato} ${extra}`} style={{ ...estilo, '--color-equipo': color, ...(formato === 'cine' ? { flexDirection: 'column', gap: 40 } : {}) }}>{contenido}</div>
@@ -37,7 +39,7 @@ export default function PresentacionQuinteto({ formato, equipo, presentados, con
     const lugares = Array.from({ length: Math.max(5, presentados.length) });
     return raiz(
       <>
-        <div className="pq-encabezado">{logo}<span>{equipo.nombre}</span><small>Quinteto inicial</small></div>
+        <div className="pq-encabezado">{logo}<span>{equipo.nombre}</span><small>{titulo}</small></div>
         <div className="pq-retratos">
           {lugares.map((_, i) => {
             const j = presentados[i];
@@ -59,7 +61,7 @@ export default function PresentacionQuinteto({ formato, equipo, presentados, con
   if (formato === 'titular') {
     return raiz(
       <div className="pq-titular-caja">
-        <span className="pq-titular-palabra">QUINTETO</span>
+        <span className="pq-titular-palabra">{titulo.toUpperCase()}</span>
         <div className="pq-titular-lista">
           <div className="pq-titular-equipo">{logo}{equipo.nombre}</div>
           {presentados.map((j) => (
@@ -100,7 +102,7 @@ export default function PresentacionQuinteto({ formato, equipo, presentados, con
   if (formato === 'cancha') {
     return raiz(
       <div className="pq-cancha-caja">
-        <div className="pq-cancha-titulo">{logo}<span>{equipo.nombre}</span><small>Quinteto inicial</small></div>
+        <div className="pq-cancha-titulo">{logo}<span>{equipo.nombre}</span><small>{titulo}</small></div>
         <div className="pq-cancha">
           <span className="pq-cancha-llave" aria-hidden="true" />
           <span className="pq-cancha-arco" aria-hidden="true" />

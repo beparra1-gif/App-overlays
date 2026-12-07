@@ -263,7 +263,7 @@ html:has(.nomina-overlay) {
   from { opacity: 0; transform: translate3d(0, 22px, 0) scale(.94); }
   to { opacity: 1; transform: translate3d(0, 0, 0) scale(1); }
 }
-.np-titulo-equipo { font-size: calc(15px * var(--nomina-escala-titulo, 1)); text-transform: uppercase; letter-spacing: 2px; color: var(--color-equipo, inherit); font-weight: 700; }
+.np-titulo-equipo { font-size: calc(15px * var(--nomina-escala-titulo, 1) * var(--pq-equipo, 1)); text-transform: uppercase; letter-spacing: 2px; color: var(--color-equipo, inherit); font-weight: 900; text-shadow: 0 2px 6px rgba(0,0,0,.5); }
 .np-logo-equipo { object-fit: contain; margin-bottom: -4px; opacity: var(--pm-logo-opacidad, 1); }
 /* Tamaño y recorte configurables (nominaPresentacionFotoTamano/PosX/PosY, ver
    VistaNomina.jsx) vía --np-foto-tamano/--np-foto-pos — mismo mecanismo que

@@ -2665,7 +2665,12 @@ function FormularioDiseno({ inicial, onGuardar, onCancelar }) {
                 <p className="seccion-titulo">Tiempos</p>
                 <CampoRango etiqueta="Segundos por jugadora" valor={Number.isFinite(config.presentacionSegundosJugador) ? config.presentacionSegundosJugador : 4} unidad="s" min={2} max={12} step={0.5} onChange={(v) => cambiarConfig('presentacionSegundosJugador', v)} ayuda="Cuánto tiempo queda cada una en grande antes de pasar a la siguiente." />
                 <CampoRango etiqueta="Queda en pantalla al terminar" valor={Number.isFinite(config.presentacionSegundosFinal) ? config.presentacionSegundosFinal : 6} unidad="s" min={2} max={30} step={1} onChange={(v) => cambiarConfig('presentacionSegundosFinal', v)} ayuda="Después de la última, antes de desaparecer." />
+                <label>
+                  Título de la presentación
+                  <input type="text" maxLength={20} placeholder="Nómina" value={config.presentacionTitulo || ''} onChange={(e) => cambiarConfig('presentacionTitulo', e.target.value)} />
+                </label>
                 <p className="seccion-titulo">Tamaño y posición</p>
+                <CampoRango etiqueta="Escudo y nombre del club" valor={Number.isFinite(config.presentacionTamanoEquipo) ? config.presentacionTamanoEquipo : 150} unidad="%" min={60} max={300} step={10} onChange={(v) => cambiarConfig('presentacionTamanoEquipo', v)} />
                 <CampoRango etiqueta="Tamaño de la presentación" valor={Number.isFinite(config.presentacionEscala) ? config.presentacionEscala : 100} unidad="%" min={50} max={160} step={5} onChange={(v) => cambiarConfig('presentacionEscala', v)} />
                 <CampoRango etiqueta="Tamaño del texto" valor={Number.isFinite(config.presentacionEscalaTexto) ? config.presentacionEscalaTexto : 100} unidad="%" min={50} max={180} step={5} onChange={(v) => cambiarConfig('presentacionEscalaTexto', v)} />
                 <CampoRango etiqueta="Corrimiento vertical" valor={Number.isFinite(config.presentacionOffsetY) ? config.presentacionOffsetY : 0} unidad="px" min={-400} max={400} step={5} onChange={(v) => cambiarConfig('presentacionOffsetY', v)} />

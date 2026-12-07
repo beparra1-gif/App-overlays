@@ -193,8 +193,12 @@ export default function VistaNomina({ partido, modo = 'ambos', claveAnimacion = 
     // tamaño, corrimiento, colores y forma. Solo se mandan los que se tocaron.
     const num = (k, d) => (Number.isFinite(config?.[k]) ? config[k] : d);
     const colorAcento = /^#/.test(config?.presentacionColorAcento) ? config.presentacionColorAcento : null;
+    // Escudo y nombre del club: más grandes por defecto (se veían chicos) y ajustables.
+    const escalaEquipo = num('presentacionTamanoEquipo', 150) / 100;
+    const configPres = { ...config, logoTamanoNomina: (Number(config?.logoTamanoNomina) || Number(config?.logoTamano) || 40) * escalaEquipo };
     const estiloPresentacion = {
       '--pq-escala': num('presentacionEscala', 100) / 100,
+      '--pq-equipo': escalaEquipo,
       '--nomina-escala-texto': num('presentacionEscalaTexto', 100) / 100,
       '--pq-offset-y': `${num('presentacionOffsetY', 0)}px`,
       ...(Number.isFinite(config?.presentacionRadio) ? { '--pq-radio': `${config.presentacionRadio}px` } : {}),
@@ -219,7 +223,7 @@ export default function VistaNomina({ partido, modo = 'ambos', claveAnimacion = 
           formato={formato}
           equipo={equipoConAcento}
           presentados={presentados}
-          config={config}
+          config={configPres}
           mostrarFoto={fotoPresentacion}
           claseRaiz={`nomina-overlay fam-${familia} nomina-presentacion ${claseAjustes} ${saliendo ? 'nomina-saliendo' : ''}`}
           estilo={{ ...estilo, ...estiloPresentacion, justifyContent: 'center', alignItems: 'center' }}
@@ -229,7 +233,7 @@ export default function VistaNomina({ partido, modo = 'ambos', claveAnimacion = 
     return (
       <div className={`nomina-overlay fam-${familia} nomina-presentacion ${claseAjustes} ${saliendo ? 'nomina-saliendo' : ''}`} style={{ ...estilo, ...estiloPresentacion, justifyContent: 'center', alignItems: 'center' }}>
         <div className="np-tarjeta" key={actual.id} style={{ '--color-equipo': equipoConAcento.color }}>
-          {mostrarLogoCostado && <LogoEquipo equipo={equipoDatos} config={config} className="np-logo-equipo" contexto="nomina" />}
+          {mostrarLogoCostado && <LogoEquipo equipo={equipoDatos} config={configPres} className="np-logo-equipo" contexto="nomina" />}
           <span className="np-titulo-equipo">{equipoDatos.nombre}</span>
           {fotoPresentacion && actual.fotoUrl
             ? <img className="np-foto" src={urlFotoJugador(actual.fotoUrl)} alt="" />
