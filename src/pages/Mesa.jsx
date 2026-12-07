@@ -40,6 +40,7 @@ import './mesa.css';
 import './mesaTipos.css';
 import MesaPro from './MesaPro';
 import { ModalActa, imprimirActa } from './acta';
+import { imprimirPlanillaFiba } from './planillaFiba';
 import FichaEquipoMesa from './fichaEquipoMesa';
 
 // `partidoId`/`embebido` existen para poder mostrar la Mesa embebida dentro
@@ -929,12 +930,14 @@ export default function Mesa({ partidoId, embebido = false, onPartidoCambio }) {
   // Acta oficial: PDF (con las firmas, que no viajan en el estado), cierre y desbloqueo.
   const actaCerrada = Boolean(partido.acta?.cerrada);
   const imprimirActaOficial = () => api.obtenerActa(partido.id).then((d) => imprimirActa(partido, d.acta)).catch((e) => setError(e.message || 'No se pudo abrir el acta'));
+  const imprimirFiba = () => api.obtenerActa(partido.id).then((d) => imprimirPlanillaFiba(partido, d.acta, d.eventos)).catch((e) => setError(e.message || 'No se pudo abrir la planilla FIBA'));
   const desbloquearPlanilla = () => {
     if (window.confirm('¿Desbloquear la planilla? Las firmas del acta se descartan (habrá que firmar de nuevo) y el desbloqueo queda registrado.')) emitirAccion('ACTA_DESBLOQUEAR');
   };
   const botonesActa = (
     <>
       <button className="btn-secundario" onClick={imprimirActaOficial} title="Acta oficial lista para imprimir o Guardar como PDF">📄 Acta oficial (PDF)</button>
+      <button className="btn-secundario" onClick={imprimirFiba} title="Planilla con formato FIBA: faltas, tiempos muertos y marcador acumulado">🏀 Planilla FIBA</button>
       {actaCerrada
         ? <button className="btn-secundario" onClick={desbloquearPlanilla}>🔓 Desbloquear planilla</button>
         : <button className="btn-primario" onClick={() => { setMostrarResumen(false); setMostrarActa(true); }}>✍ Cerrar y firmar acta</button>}
@@ -1087,6 +1090,7 @@ export default function Mesa({ partidoId, embebido = false, onPartidoCambio }) {
             <div className="mv-acta-cerrada" role="status">
               <span>🔒 <b>ACTA OFICIAL CERRADA Y FIRMADA</b> · Estadísticas bloqueadas (solo lectura)</span>
               <button type="button" className="mv-pill" onClick={imprimirActaOficial}>📄 Acta PDF</button>
+              <button type="button" className="mv-pill" onClick={imprimirFiba}>🏀 Planilla FIBA</button>
               <button type="button" className="mv-pill" onClick={desbloquearPlanilla}>🔓 Desbloquear planilla</button>
             </div>
           )}

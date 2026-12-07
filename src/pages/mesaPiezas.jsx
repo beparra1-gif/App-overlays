@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { useRelojVivo, useRelojPosesion, formatearPosesion, contrasteTexto, formatearReloj as formatearRelojVivo } from '../marcadores/utils';
 import SelectorNomina from '../components/SelectorNomina';
-import TablaEstadisticas, { descargarCsv, imprimirResumen } from '../components/TablaEstadisticas';
+import TablaEstadisticas, { descargarExcel, imprimirResumen } from '../components/TablaEstadisticas';
 import { hayNominas, lideresPartido, tablaPorPeriodo, tituloIntertanto } from '../marcadores/intertanto';
 import { sonarBocina } from './mesaAyudas';
 import { quintetoIdeal, formatoSigno } from '../marcadores/valoracion';
@@ -276,7 +276,7 @@ export function ModalResumen({ partido, intertantoActivo, sinIntertanto, onAlter
         )}
         {hayNominas(partido) && <TablaEstadisticas equipoLocal={partido.equipoLocal} equipoVisita={partido.equipoVisita} />}
         <div className="fila-form" style={{ flexWrap: 'wrap' }}>
-          <button className="btn-secundario" onClick={() => descargarCsv(partido)} title="Planilla para Excel o Google Sheets">⬇ Planilla (CSV)</button>
+          <button className="btn-secundario" onClick={() => descargarExcel(partido)} title="Planilla Excel (.xlsx), también abre en Google Sheets">⬇ Planilla Excel</button>
           <button className="btn-secundario" onClick={() => imprimirResumen(partido)} title="Se abre lista para imprimir o Guardar como PDF">🖨 PDF / imprimir</button>
           {botonesActa}
           <button className="btn-secundario" style={{ marginLeft: 'auto' }} onClick={onCerrar}>Cerrar</button>

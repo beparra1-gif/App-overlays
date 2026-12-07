@@ -215,7 +215,13 @@ router.get('/:id', async (req, res) => {
 router.get('/:id/acta', async (req, res) => {
   const partido = await partidoDelUsuario(req.params.id, req.userId);
   if (!partido) return res.status(404).json({ error: 'Partido no encontrado' });
-  res.json({ acta: partido.acta || null });
+  // Todas las jugadas en orden: con ellas se arma la planilla FIBA (marcador acumulado, faltas, tiempos).
+  const eventos = await pool.query(
+    `SELECT id, tipo, equipo, jugador_id, puntos, periodo, reloj_segundos_evento, metadata
+     FROM eventos_partido WHERE partido_id = $1 ORDER BY id ASC`,
+    [partido.id]
+  );
+  res.json({ acta: partido.acta || null, eventos: eventos.rows });
 });
 
 // Enlace (y QR) para el celular que lee el marcador físico con la cámara:

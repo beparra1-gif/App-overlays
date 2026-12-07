@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { api } from '../api/client';
-import TablaEstadisticas, { descargarCsv, imprimirResumen } from '../components/TablaEstadisticas';
+import TablaEstadisticas, { descargarExcel, imprimirResumen } from '../components/TablaEstadisticas';
 
 const ETIQUETA_ESTADO = { prepartido: 'Sin empezar', en_curso: 'En curso', finalizado: 'Finalizado' };
 
@@ -26,7 +26,7 @@ function ModalEstadisticas({ titulo, partido, onCerrar }) {
         <h3>{titulo}</h3>
         <TablaEstadisticas equipoLocal={partido.equipoLocal} equipoVisita={partido.equipoVisita} />
         <div className="fila-form" style={{ justifyContent: 'center', margin: '10px 0 0' }}>
-          <button className="btn-secundario" onClick={() => descargarCsv(partido)}>⬇ Excel (CSV)</button>
+          <button className="btn-secundario" onClick={() => descargarExcel(partido)}>⬇ Excel</button>
           <button className="btn-secundario" onClick={() => imprimirResumen(partido)}>🖨 Imprimir / PDF</button>
           <button className="btn-secundario" onClick={onCerrar}>Cerrar</button>
         </div>

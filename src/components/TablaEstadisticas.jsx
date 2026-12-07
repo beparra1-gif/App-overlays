@@ -1,4 +1,5 @@
 import { formatearReloj } from '../marcadores/utils';
+import { libroExcel } from './excel';
 import { valoracion, valoracionPorMinuto, tiroReal, formatoSigno } from '../marcadores/valoracion';
 
 // Tabla de estadísticas completas por jugador de un equipo — mismo formato
@@ -131,20 +132,41 @@ export default function TablaEstadisticas({ equipoLocal, equipoVisita }) {
 
 const nombreArchivo = (p) => `${p.equipoLocal.nombre} vs ${p.equipoVisita.nombre}`.replace(/[^\w\- áéíóúñÁÉÍÓÚÑ]/g, '').trim() || 'partido';
 
-// Planilla (Excel/Sheets): separador ";" y BOM para que Excel en español la abra bien.
-export function descargarCsv(partido) {
-  const celda = (v) => `"${String(v ?? '').replace(/"/g, '""')}"`;
-  const lineas = [[`${partido.equipoLocal.nombre} ${partido.ptsLocal} - ${partido.ptsVisita} ${partido.equipoVisita.nombre}`]];
+// Planilla Excel (.xlsx): marcador, y por equipo su nombre, encabezado y una fila por jugador.
+export function descargarExcel(partido) {
+  const filas = [[`${partido.equipoLocal.nombre} ${partido.ptsLocal} - ${partido.ptsVisita} ${partido.equipoVisita.nombre}`]];
+  const negritas = [0];
   for (const equipo of [partido.equipoLocal, partido.equipoVisita]) {
-    lineas.push([], [equipo.nombre], ['Equipo', ...COLUMNAS_ESTADISTICAS.map(([t]) => t)]);
-    equipo.roster.forEach((j) => lineas.push([equipo.nombre, ...COLUMNAS_ESTADISTICAS.map(([, valor]) => valor(j))]));
+    filas.push([]);
+    negritas.push(filas.length, filas.length + 1);
+    filas.push([equipo.nombre], COLUMNAS_ESTADISTICAS.map(([t]) => t));
+    equipo.roster.forEach((j) => filas.push(COLUMNAS_ESTADISTICAS.map(([, valor]) => valor(j))));
   }
-  const blob = new Blob([`﻿${lineas.map((l) => l.map(celda).join(';')).join('\r\n')}`], { type: 'text/csv;charset=utf-8' });
+  descargarArchivo(`${nombreArchivo(partido)}.xlsx`, libroExcel(filas, { hoja: 'Estadísticas', negritas }));
+}
+
+// En pantalla completa solo se ve lo que está dentro del elemento a pantalla completa.
+const raizVisible = () => document.fullscreenElement || document.body;
+
+// Aviso corto abajo de la pantalla (para confirmar descargas).
+function avisar(texto) {
+  const aviso = document.createElement('div');
+  aviso.setAttribute('role', 'status');
+  aviso.textContent = texto;
+  aviso.style.cssText = 'position:fixed;left:50%;bottom:24px;translate:-50% 0;z-index:100001;background:#16a34a;color:#fff;padding:12px 18px;border-radius:12px;font:600 15px system-ui,sans-serif;box-shadow:0 10px 30px rgba(0,0,0,.4);max-width:90vw;text-align:center';
+  raizVisible().appendChild(aviso);
+  setTimeout(() => aviso.remove(), 4500);
+}
+
+export function descargarArchivo(nombre, blob) {
   const a = document.createElement('a');
   a.href = URL.createObjectURL(blob);
-  a.download = `${nombreArchivo(partido)}.csv`;
+  a.download = nombre;
+  raizVisible().appendChild(a);
   a.click();
+  a.remove();
   setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+  avisar(`✓ Descargado: ${nombre} — está en la carpeta Descargas`);
 }
 
 export const esc = (v) => String(v ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -153,20 +175,34 @@ export const tablaHtml = (equipo) => `<h2>${esc(equipo.nombre)}</h2><table><thea
 const CSS_IMPRESION = `body{font:13px system-ui,sans-serif;margin:24px;color:#111}h1{font-size:20px;margin:0 0 4px}h2{font-size:15px;margin:18px 0 6px}
   table{border-collapse:collapse;width:100%}th,td{border:1px solid #ccc;padding:4px 6px;text-align:center}td:nth-child(2),th:nth-child(2){text-align:left}th{background:#f2f2f2}`;
 
-// Imprime un HTML en una hoja limpia, lista para "Guardar como PDF".
-// Marco oculto en vez de ventana nueva: los navegadores bloquean ventanas emergentes.
+// Muestra la hoja en un visor dentro de la app (antes se imprimía desde un marco
+// invisible y en tablet o pantalla completa no aparecía nada) con Guardar PDF /
+// Imprimir y Cerrar. Sin descarga en HTML: solo PDF (o Excel aparte).
 export function imprimirHtml(titulo, cuerpo, cssExtra = '') {
-  const marco = document.createElement('iframe');
-  marco.setAttribute('aria-hidden', 'true');
-  marco.style.cssText = 'position:fixed;right:0;bottom:0;width:0;height:0;border:0';
-  document.body.appendChild(marco);
-  const doc = marco.contentDocument;
-  doc.open();
-  doc.write(`<!doctype html><html><head><meta charset="utf-8"><title>${esc(titulo)}</title><style>${CSS_IMPRESION}${cssExtra}</style></head><body>${cuerpo}</body></html>`);
-  doc.close();
-  marco.contentWindow.focus();
-  marco.contentWindow.print();
-  setTimeout(() => marco.remove(), 60000);
+  const html = `<!doctype html><html><head><meta charset="utf-8"><title>${esc(titulo)}</title><style>${CSS_IMPRESION}${cssExtra}</style></head><body>${cuerpo}</body></html>`;
+  const boton = 'border:0;border-radius:10px;padding:10px 14px;font:700 14px system-ui,sans-serif;cursor:pointer;min-height:44px';
+  const capa = document.createElement('div');
+  capa.setAttribute('role', 'dialog');
+  capa.setAttribute('aria-label', titulo);
+  capa.style.cssText = 'position:fixed;inset:0;z-index:100000;display:flex;flex-direction:column;background:rgba(5,8,20,.85);padding:12px;gap:10px';
+  capa.innerHTML = `<div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center">
+    <b style="flex:1;min-width:160px;color:#fff;font:700 16px system-ui,sans-serif"></b>
+    <button type="button" data-a="imprimir" style="${boton};background:#16a34a;color:#fff">📄 Guardar PDF / Imprimir</button>
+    <button type="button" data-a="cerrar" style="${boton};background:#e5e7eb;color:#111">✕ Cerrar</button>
+  </div><iframe style="flex:1;width:100%;border:0;border-radius:12px;background:#fff"></iframe>`;
+  capa.querySelector('b').textContent = titulo;
+  const marco = capa.querySelector('iframe');
+  marco.title = titulo;
+  marco.srcdoc = html;
+  const alTecla = (e) => { if (e.key === 'Escape') cerrar(); };
+  const cerrar = () => { capa.remove(); document.removeEventListener('keydown', alTecla); };
+  document.addEventListener('keydown', alTecla);
+  capa.addEventListener('click', (e) => {
+    const accion = e.target.closest('button')?.dataset.a;
+    if (accion === 'cerrar') cerrar();
+    if (accion === 'imprimir') { marco.contentWindow.focus(); marco.contentWindow.print(); }
+  });
+  raizVisible().appendChild(capa);
   return true;
 }
 
